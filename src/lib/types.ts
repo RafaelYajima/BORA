@@ -54,6 +54,9 @@ export type Evento = {
   latitude: number | null;
   longitude: number | null;
   publico: boolean;
+  formas_pagamento: string[]; // ex: ["pix"]
+  codigo_pagamento: string | null; // QR code ou link de pagamento
+  codigo_presenca: string | null; // QR code de check-in
   criado_em: string;
   presencas?: Presenca[];
 };
