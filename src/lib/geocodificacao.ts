@@ -140,7 +140,14 @@ async function consultarNominatim(
   url.searchParams.set("accept-language", "pt-BR");
   Object.entries(parametros).forEach(([chave, valor]) => url.searchParams.set(chave, valor));
 
-  const resposta = await fetch(url, { signal: sinal, headers: { Accept: "application/json" } });
+  // Adiciona header de User-Agent para evitar bloqueios do Nominatim
+  const resposta = await fetch(url, { 
+    signal: sinal, 
+    headers: { 
+      Accept: "application/json",
+      "User-Agent": "BORA 2.0 (https://github.com/RafaelYajima/BORA)"
+    } 
+  });
   if (!resposta.ok) throw new Error("Não foi possível buscar endereços agora.");
   return (await resposta.json()) as NominatimItem[];
 }
@@ -291,7 +298,14 @@ export async function enderecoPorCoordenada(
   url.searchParams.set("addressdetails", "1");
   url.searchParams.set("accept-language", "pt-BR");
 
-  const resposta = await fetch(url, { signal: sinal, headers: { Accept: "application/json" } });
+  // Adiciona header de User-Agent para evitar bloqueios do Nominatim
+  const resposta = await fetch(url, { 
+    signal: sinal, 
+    headers: { 
+      Accept: "application/json",
+      "User-Agent": "BORA 2.0 (https://github.com/RafaelYajima/BORA)"
+    } 
+  });
   if (!resposta.ok) throw new Error("Não foi possível identificar este ponto no mapa.");
   const dado = (await resposta.json()) as NominatimItem;
   const partes = extrairPartes(dado);
@@ -313,7 +327,10 @@ export async function buscarPorCep(cep: string, sinal?: AbortSignal): Promise<En
 
   const resposta = await fetch(`https://viacep.com.br/ws/${digits}/json/`, {
     signal: sinal,
-    headers: { Accept: "application/json" },
+    headers: { 
+      Accept: "application/json",
+      "User-Agent": "BORA 2.0 (https://github.com/RafaelYajima/BORA)"
+    },
   });
   if (!resposta.ok) throw new Error("Não foi possível consultar o CEP agora.");
   const dado = (await resposta.json()) as ViaCepResposta;
