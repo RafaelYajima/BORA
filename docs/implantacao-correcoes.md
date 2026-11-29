@@ -2,7 +2,7 @@
 
 ## Estado desta entrega
 
-O código, as migrações e os testes foram preparados no Git. **Não foram aplicadas mudanças ao Supabase conectado nem realizado deploy da Edge Function.** Enviar o código ao GitHub não aplica automaticamente as políticas do banco. Frontend, SQL e função precisam ser implantados de forma coordenada após aprovação.
+**Atualização após autorização do responsável em 29/11/2026:** as migrações `0011`–`0013` foram aplicadas ao projeto BORA2.0 e a Edge Function foi atualizada para a versão 7. Consulte o [registro da implantação](implantacao-2026-11-29.md) para versões remotas, verificações, cópia lógica de segurança e limitações. As instruções abaixo continuam sendo o procedimento para outros ambientes; enviar código ao GitHub não aplica automaticamente as políticas do banco.
 
 A auditoria original em `analise-tecnica-produto-2026-11-29.md` descreve a base anterior às correções; ela é um registro histórico, não o estado pretendido desta versão.
 
