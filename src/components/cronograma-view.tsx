@@ -3,13 +3,13 @@
 import { useState } from "react";
 import { ListaEventos } from "@/components/eventos-lista";
 import { PageHeader } from "@/components/ui";
+import { eventoEncerrado } from "@/lib/format";
 import type { EventoComGrupo } from "@/lib/types";
 
 export function CronogramaView({ eventos, usuarioId }: { eventos: EventoComGrupo[]; usuarioId: string }) {
   const [aba, setAba] = useState<"proximos" | "historico">("proximos");
-  const hoje = new Date().toISOString().slice(0, 10);
-  const proximos = eventos.filter((e) => e.data_evento >= hoje);
-  const historico = eventos.filter((e) => e.data_evento < hoje);
+  const proximos = eventos.filter((e) => !eventoEncerrado(e));
+  const historico = eventos.filter((e) => eventoEncerrado(e));
 
   return (
     <>

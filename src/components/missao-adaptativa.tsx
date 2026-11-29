@@ -1,211 +1,80 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, ChevronRight, RefreshCw, Sparkles, Target } from "lucide-react";
 import { Erro } from "@/components/ui";
-import {
-  CATALOGO_MISSOES,
-  calcularAnalise,
-  calcularProgresso,
-  escolherMissao,
-  rotuloPerfil,
-} from "@/lib/gamificacao-adaptativa";
-import type {
-  ContagensEngajamento,
-  HistoricoMissao,
-  SinaisEngajamento,
-} from "@/lib/gamificacao-adaptativa";
+import { CATALOGO_MISSOES, calcularAnalise, calcularProgresso, rotuloPerfil } from "@/lib/gamificacao-adaptativa";
+import type { SinaisEngajamento } from "@/lib/gamificacao-adaptativa";
 import { createClient } from "@/lib/supabase/client";
-import type { MissaoAdaptativa, MissaoStatus } from "@/lib/types";
+import type { MissaoAdaptativa } from "@/lib/types";
 
-const ATIVAS: MissaoStatus[] = ["oferecida", "aceita"];
-
-function paraHistorico(missao: MissaoAdaptativa): HistoricoMissao {
-  return {
-    tipo: missao.tipo,
-    dificuldade: missao.dificuldade,
-    concluida: missao.status === "concluida",
-    criado_em: missao.criado_em,
-  };
-}
-
-export function MissaoAdaptativa({
-  grupoId,
-  usuarioId,
-  sinais,
-  missoes,
-  onRecarregar,
-}: {
+export function MissaoAdaptativa({ grupoId, sinais, onRecarregar }: {
   grupoId: string;
-  usuarioId: string;
   sinais: SinaisEngajamento;
-  missoes: MissaoAdaptativa[];
   onRecarregar: () => void;
 }) {
-  const [missao, setMissao] = useState<MissaoAdaptativa | null>(
-    () => missoes.find((item) => item.usuario_id === usuarioId && ATIVAS.includes(item.status)) ?? null,
-  );
+  const [missao, setMissao] = useState<MissaoAdaptativa | null>(null);
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   const [ocupado, setOcupado] = useState(false);
-  const criando = useRef(false);
-  const exposicao = useRef<string | null>(null);
-  const concluidasLocal = useRef(new Set<string>());
-
+  const [carregando, setCarregando] = useState(true);
   const analise = useMemo(() => calcularAnalise(sinais), [sinais]);
-  const contagens = useMemo<ContagensEngajamento>(() => ({
-    eventos_criados: sinais.eventos_criados,
-    presencas_confirmadas: sinais.presencas_confirmadas,
-    presencas_antecipadas: sinais.presencas_antecipadas,
-    mensagens: sinais.mensagens,
-  }), [sinais]);
-  const historico = useMemo(
-    () => missoes.filter((item) => item.usuario_id === usuarioId).map(paraHistorico),
-    [missoes, usuarioId],
-  );
-  const progresso = useMemo(
-    () => (missao ? calcularProgresso(missao, missao.baseline, contagens) : null),
-    [missao, contagens],
-  );
-  const detalhes = useMemo(
-    () => missao
-      ? CATALOGO_MISSOES.find((item) =>
-        item.tipo === missao.tipo && item.meta === missao.meta && item.dificuldade === missao.dificuldade)
-        ?? CATALOGO_MISSOES[0]
-      : null,
-    [missao],
-  );
+  const progresso = useMemo(() => missao ? calcularProgresso(missao, missao.baseline, sinais) : null, [missao, sinais]);
+  const detalhes = missao ? CATALOGO_MISSOES.find((c) => c.tipo === missao.tipo && c.meta === missao.meta && c.dificuldade === missao.dificuldade) : null;
 
-  const registrar = useCallback(async (missaoId: string, evento: "exposicao" | "aceite" | "recusa") => {
-    await createClient().from("missao_eventos").insert({
-      missao_id: missaoId,
-      usuario_id: usuarioId,
-      evento,
-    });
-  }, [usuarioId]);
-
-  const gerarNova = useCallback(async (historicoExtra: HistoricoMissao[] = []) => {
-    const escolhida = escolherMissao(analise, [...historico, ...historicoExtra]);
-    const { data, error } = await createClient()
-      .from("missoes_adaptativas")
-      .insert({
-        usuario_id: usuarioId,
-        grupo_id: grupoId,
-        tipo: escolhida.tipo,
-        metrica: escolhida.metrica,
-        meta: escolhida.meta,
-        dificuldade: escolhida.dificuldade,
-        recompensa: escolhida.recompensa,
-        perfil: escolhida.perfil,
-        justificativa: escolhida.explicacao,
-        baseline: contagens,
-        status: "oferecida",
-      })
-      .select()
-      .single();
-    if (error) {
-      if (error.code !== "23505") setErro(error.message);
-      return null;
-    }
-    return data as MissaoAdaptativa;
-  }, [analise, contagens, grupoId, historico, usuarioId]);
+  const gerarNova = useCallback(async () => {
+    // O servidor escolhe o catálogo, elegibilidade, baseline, recompensa e prazo.
+    const { data, error } = await createClient().rpc("oferecer_missao", { p_grupo: grupoId });
+    if (error) throw new Error(error.message);
+    return ((data ?? [])[0] as MissaoAdaptativa | undefined) ?? null;
+  }, [grupoId]);
 
   useEffect(() => {
     let ativo = true;
-    const noServidor = missoes.find((item) =>
-      item.usuario_id === usuarioId
-      && ATIVAS.includes(item.status)
-      && !concluidasLocal.current.has(item.id)
-      && new Date(item.expira_em).getTime() > Date.now(),
-    );
-    const localAtiva = missao
-      && ATIVAS.includes(missao.status)
-      && new Date(missao.expira_em).getTime() > Date.now();
-
-    if (noServidor) {
-      if (ativo && (!localAtiva || noServidor.id !== missao?.id)) setMissao(noServidor);
-      return () => { ativo = false; };
-    }
-    if (localAtiva || criando.current) return () => { ativo = false; };
-
-    criando.current = true;
-    (async () => {
-      try {
-        const nova = await gerarNova();
-        if (ativo && nova) setMissao(nova);
-      } finally {
-        criando.current = false;
-      }
-    })();
+    gerarNova().then((nova) => { if (ativo) setMissao(nova); })
+      .catch((e) => { if (ativo) setErro(e instanceof Error ? e.message : "Não foi possível carregar a missão."); })
+      .finally(() => { if (ativo) setCarregando(false); });
     return () => { ativo = false; };
-  }, [gerarNova, missao, missoes, usuarioId]);
-
-  useEffect(() => {
-    if (!missao || exposicao.current === missao.id) return;
-    exposicao.current = missao.id;
-    void registrar(missao.id, "exposicao");
-  }, [missao, registrar]);
+  }, [gerarNova]);
 
   async function aceitar() {
     if (!missao || ocupado) return;
-    setOcupado(true);
-    setErro("");
-    setAviso("");
-    const aceitaEm = new Date().toISOString();
-    const { error } = await createClient()
-      .from("missoes_adaptativas")
-      .update({ status: "aceita", aceita_em: aceitaEm })
-      .eq("id", missao.id)
-      .eq("usuario_id", usuarioId);
-    if (error) setErro(error.message);
-    else {
-      setMissao({ ...missao, status: "aceita", aceita_em: aceitaEm });
-      void registrar(missao.id, "aceite");
+    setOcupado(true); setErro(""); setAviso("");
+    try {
+      const { data, error } = await createClient().rpc("responder_missao", { p_missao: missao.id, p_aceitar: true });
+      if (error) throw new Error(error.message);
+      setMissao(data[0] as MissaoAdaptativa);
       setAviso("Missão aceita. Boa sorte!");
-    }
-    setOcupado(false);
+    } catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível aceitar."); }
+    finally { setOcupado(false); }
   }
 
   async function trocar() {
-    if (!missao || ocupado) return;
-    setOcupado(true);
-    setErro("");
-    setAviso("");
-    const recusada = paraHistorico(missao);
-    const { error } = await createClient()
-      .from("missoes_adaptativas")
-      .update({ status: "recusada" })
-      .eq("id", missao.id)
-      .eq("usuario_id", usuarioId);
-    if (error) {
-      setErro(error.message);
-      setOcupado(false);
-      return;
-    }
-    void registrar(missao.id, "recusa");
-    const nova = await gerarNova([recusada]);
-    setMissao(nova);
-    if (!nova) setMissao(null);
-    setOcupado(false);
+    if (ocupado) return;
+    setOcupado(true); setErro(""); setAviso("");
+    try {
+      if (missao && ["oferecida", "aceita"].includes(missao.status)) {
+        const { error } = await createClient().rpc("responder_missao", { p_missao: missao.id, p_aceitar: false });
+        if (error) throw new Error(error.message);
+        setMissao(null);
+      }
+      setMissao(await gerarNova());
+    } catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível trocar."); }
+    finally { setOcupado(false); }
   }
 
   async function concluir() {
     if (!missao || ocupado || !progresso?.concluida) return;
-    setOcupado(true);
-    setErro("");
-    setAviso("");
-    const { data, error } = await createClient().rpc("concluir_missao", { p_missao: missao.id });
-    if (error) {
-      setErro(error.message);
-    } else if (data === true) {
-      concluidasLocal.current.add(missao.id);
-      setMissao({ ...missao, status: "concluida", concluida_em: new Date().toISOString() });
-      setAviso(`Missão concluída! +${missao.recompensa} pontos no ranking.`);
+    setOcupado(true); setErro(""); setAviso("");
+    try {
+      const { data, error } = await createClient().rpc("concluir_missao", { p_missao: missao.id });
+      if (error) throw new Error(error.message);
+      if (data !== true) throw new Error("A meta ainda não foi atingida ou a missão expirou.");
+      setMissao({ ...missao, status: "concluida" });
+      setAviso(`Missão concluída! +${missao.recompensa} pontos. Novo desafio na próxima semana.`);
       onRecarregar();
-    } else {
-      setErro("A meta ainda não foi atingida. Continue participando do grupo!");
-    }
-    setOcupado(false);
+    } catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível concluir."); }
+    finally { setOcupado(false); }
   }
 
   if (!missao || !detalhes || !progresso) {
@@ -214,7 +83,8 @@ export function MissaoAdaptativa({
         <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-primary">
           <Sparkles size={14} /> Missão adaptativa
         </p>
-        <p className="mt-2 text-sm text-muted">Preparando um desafio para o seu perfil…</p>
+        <p className="mt-2 text-sm text-muted">{carregando ? "Preparando um desafio para o seu perfil…" : "Nenhum desafio disponível agora. Novos eventos e oportunidades podem liberar uma missão."}</p>
+        {!carregando && <button type="button" className="btn-secondary mt-3" disabled={ocupado} onClick={trocar}>Verificar desafios</button>}
         {erro && <div className="mt-3"><Erro mensagem={erro} /></div>}
       </section>
     );
@@ -244,7 +114,7 @@ export function MissaoAdaptativa({
           <span>Progresso</span>
           <span>{Math.min(alcance, missao.meta)}/{missao.meta}</span>
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-soft">
+        <div role="progressbar" aria-label="Progresso da missão" aria-valuemin={0} aria-valuemax={missao.meta} aria-valuenow={Math.min(alcance, missao.meta)} className="h-2 overflow-hidden rounded-full bg-soft">
           <div
             className="h-full rounded-full bg-primary transition-all"
             style={{ width: `${progresso.fracao * 100}%` }}
@@ -281,12 +151,12 @@ export function MissaoAdaptativa({
         <summary className="cursor-pointer text-xs font-bold text-primary">Por que essa missão?</summary>
         <p className="mt-2 text-xs leading-relaxed text-muted">{missao.justificativa}</p>
         <p className="mt-1 text-[11px] leading-relaxed text-muted">
-          O motor combina engajamento recente, histórico de conclusão e exploração controlada (ε-greedy) para escolher o desafio.
+          O motor combina participação, histórico de conclusão e exploração controlada (ε-greedy) para escolher o desafio.
         </p>
       </details>
 
       {erro && <div className="mt-3"><Erro mensagem={erro} /></div>}
-      {aviso && <p className="mt-3 text-xs font-semibold text-success">{aviso}</p>}
+      {aviso && <p role="status" className="mt-3 text-xs font-semibold text-success">{aviso}</p>}
     </section>
   );
 }

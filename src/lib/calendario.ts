@@ -1,11 +1,7 @@
 "use client";
 
-import { formatarData, formatarHora } from "@/lib/format";
+import { formatarData, formatarHora, inicioEvento } from "@/lib/format";
 import type { Evento } from "@/lib/types";
-
-function pad(valor: number) {
-  return String(valor).padStart(2, "0");
-}
 
 function escapar(texto: string) {
   return texto
@@ -20,7 +16,7 @@ function dobrarLinha(linha: string) {
   const partes: string[] = [];
   let atual = "";
   for (const caractere of linha) {
-    if (atual.length >= 70) {
+    if (new TextEncoder().encode(atual + caractere).length > 75) {
       partes.push(atual);
       atual = " ";
     }
@@ -31,12 +27,10 @@ function dobrarLinha(linha: string) {
 }
 
 function horarioICS(data: string, hora: string) {
-  const [ano, mes, dia] = data.split("-").map(Number);
-  const [horas, minutos] = hora.split(":").map(Number);
-  const inicio = new Date(ano, mes - 1, dia, horas || 0, minutos || 0);
+  const inicio = inicioEvento(data, hora);
+  if (!Number.isFinite(inicio.getTime())) throw new Error("Data ou horário inválido para o calendário.");
   const fim = new Date(inicio.getTime() + 60 * 60 * 1000);
-  const formatar = (d: Date) =>
-    `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+  const formatar = (d: Date) => d.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
   return { inicio: formatar(inicio), fim: formatar(fim) };
 }
 

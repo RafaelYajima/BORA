@@ -1,0 +1,37 @@
+name: Qualidade e segurança
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'arena/**']
+
+permissions:
+  contents: read
+
+jobs:
+  app-e-banco:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+
+  edge-function:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DENO_NO_PACKAGE_JSON: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check --frozen --config supabase/functions/deno.json supabase/functions/enviar-lembretes/index.ts
+      - run: deno test --frozen --allow-env=ECE_KEYLOG --config supabase/functions/deno.json supabase/functions/enviar-lembretes/push_test.ts

@@ -9,7 +9,7 @@ import { EnderecoResumo } from "@/components/endereco-resumo";
 import { MapaDescoberta, type PontoEvento } from "@/components/mapa-descoberta";
 import { EmptyState, Erro, PageHeader, Spinner } from "@/components/ui";
 import { distanciaKm } from "@/lib/geo";
-import { formatarData, formatarHora, hojeISO } from "@/lib/format";
+import { formatarData, formatarHora, hojeISO, eventoEncerrado } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 
 type EventoDescoberta = {
@@ -59,7 +59,7 @@ export default function ExplorarPage() {
       ]);
       if (!ativo) return;
       if (erroEventos) setErro(erroEventos.message);
-      setEventos((eventosData ?? []).map((evento) => {
+      setEventos((eventosData ?? []).filter((e) => !eventoEncerrado(e)).map((evento) => {
         const gruposBrutos = evento.grupos as unknown as { id: string; nome: string }[] | null;
         return {
           ...(evento as unknown as Omit<EventoDescoberta, "grupos" | "distancia">),

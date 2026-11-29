@@ -23,31 +23,16 @@ export function EntrarGrupoForm({ codigoInicial = "" }: { codigoInicial?: string
       setCarregando(false);
       return;
     }
-    // RPC security definer: permite consultar um grupo pelo código exato
-    // sem expor a tabela de grupos para usuários que ainda não são membros.
-    const resposta = await supabase
-      .rpc("buscar_grupo_por_codigo", { p_codigo: codigo.trim().toUpperCase() })
-      .maybeSingle();
-    const grupo = resposta.data as { id: string; nome: string } | null;
-
-    if (!grupo) {
-      setErro("Código não encontrado. Confira com quem te convidou.");
-      setCarregando(false);
-      return;
-    }
-
-    const { error } = await supabase.from("grupo_membros").insert({
-      grupo_id: grupo.id,
-      usuario_id: sessao.user.id,
-      is_admin: false,
-      status: "ativo",
+    // A validação do convite e a associação são uma única operação no banco.
+    const { data: grupoId, error } = await supabase.rpc("entrar_grupo_por_codigo", {
+      p_codigo: codigo.trim().toUpperCase(),
     });
     setCarregando(false);
-    if (error) {
-      setErro(error.code === "23505" ? "Você já está neste grupo ou foi banido dele." : error.message);
+    if (error || !grupoId) {
+      setErro(error?.message ?? "Não foi possível entrar neste grupo.");
       return;
     }
-    router.push(`/grupos/${grupo.id}`);
+    router.push(`/grupos/${grupoId}`);
   }
 
   return (

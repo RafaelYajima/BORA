@@ -26,7 +26,7 @@ import {
   type LocalizacaoEncontrada,
   type SugestaoLocal,
 } from "@/lib/geocodificacao";
-import { hojeISO } from "@/lib/format";
+import { hojeISO, inicioEvento } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import type { Evento, Grupo } from "@/lib/types";
 
@@ -59,10 +59,6 @@ export function EventoForm({
   const [hora, setHora] = useState(evento?.hora_evento?.slice(0, 5) ?? "");
   const [local, setLocal] = useState(evento?.local_evento ?? "");
   const [publico, setPublico] = useState(evento?.publico ?? false);
-  const [formasPagamento, setFormasPagamento] = useState<string[]>(evento?.formas_pagamento ?? []);
-  // Os códigos são gerados no backend/RPC no momento do check-in/pagamento,
-  // mas mantemos os estados para o formulário caso o organizador queira configurar
-  // (atualmente não há campo de input direto no formulário, apenas seleção de PIX).
   const [latitude, setLatitude] = useState<number | null>(evento?.latitude ?? null);
   const [longitude, setLongitude] = useState<number | null>(evento?.longitude ?? null);
   const [estado, setEstado] = useState("");
@@ -304,7 +300,7 @@ export function EventoForm({
     if (alterouDataHora) {
       // Usa o fuso local (São Paulo, UTC-3) para evitar erro de validação quando o horário
       // local é antes das 03:00 UTC (início do dia UTC ainda é dia anterior local).
-      const inicio = new Date(`${data}T${horaCompleta}-03:00`);
+      const inicio = inicioEvento(data, horaCompleta);
       if (
         !data || !horaCompleta
         || Number.isNaN(inicio.getTime())
@@ -324,7 +320,6 @@ export function EventoForm({
       latitude,
       longitude,
       publico,
-      formas_pagamento: formasPagamento,
     };
     const supabase = createClient();
     const { data: sessao } = await supabase.auth.getUser();
@@ -388,26 +383,6 @@ export function EventoForm({
               value={hora}
               onChange={(e) => { setHora(e.target.value); setErro(""); }}
             />
-          </div>
-        </div>
-
-        <div>
-          <label className="label">Formas de pagamento (opcional)</label>
-          <div className="flex gap-2 mt-1">
-            <label className="flex items-center gap-1.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={formasPagamento.includes("pix")}
-                onChange={(e) => {
-                  const novo = e.target.checked
-                    ? [...formasPagamento, "pix"]
-                    : formasPagamento.filter((f) => f !== "pix");
-                  setFormasPagamento(novo);
-                }}
-                className="h-4 w-4 accent-[var(--brand)]"
-              />
-              <span className="text-sm text-ink">PIX</span>
-            </label>
           </div>
         </div>
 

@@ -1,3 +1,6 @@
+import { inicioEvento } from "./format";
+import type { ContagensEngajamento } from "./gamificacao-adaptativa";
+
 export type Selo = {
   id: string;
   nome: string;
@@ -55,27 +58,16 @@ export function calcularPontuacao(
     });
   });
 
-  const obter = (usuarioId: string) => {
-    if (!mapa.has(usuarioId)) {
-      mapa.set(usuarioId, {
-        usuarioId,
-        pontos: 0,
-        eventosCriados: 0,
-        presencasConfirmadas: 0,
-        presencasAntecipadas: 0,
-        mensagens: 0,
-        selos: [],
-      });
-    }
-    return mapa.get(usuarioId)!;
-  };
+  const obter = (usuarioId: string) => mapa.get(usuarioId);
 
   eventos.forEach((evento) => {
-    obter(evento.criador_id).eventosCriados += 1;
-    const inicio = new Date(`${evento.data_evento}T${evento.hora_evento}`);
+    const criador = obter(evento.criador_id);
+    if (criador) criador.eventosCriados += 1;
+    const inicio = inicioEvento(evento.data_evento, evento.hora_evento);
     (evento.presencas ?? []).forEach((presenca) => {
       if (presenca.status !== "vou") return;
       const registro = obter(presenca.usuario_id);
+      if (!registro) return;
       registro.presencasConfirmadas += 1;
       const respondido = new Date(presenca.respondido_em);
       if (!Number.isNaN(inicio.getTime()) && !Number.isNaN(respondido.getTime())
@@ -86,27 +78,45 @@ export function calcularPontuacao(
   });
 
   mensagens.forEach((mensagem) => {
-    obter(mensagem.usuario_id).mensagens += 1;
+    const autor = obter(mensagem.usuario_id);
+    if (autor) autor.mensagens += 1;
   });
 
-  return Array.from(mapa.values()).map((registro) => {
-    const pontosMensagens = Math.min(registro.mensagens, 10) * 2;
-    const bonusMissao = bonusPorUsuario[registro.usuarioId] ?? 0;
-    const pontos = registro.eventosCriados * 10
-      + registro.presencasConfirmadas * 5
-      + registro.presencasAntecipadas * 3
-      + pontosMensagens
-      + bonusMissao;
-    const selos: Selo[] = [];
-    if (registro.eventosCriados >= 1) selos.push(SELOS.anfitriao);
-    if (registro.eventosCriados >= 3) selos.push(SELOS.organizador);
-    if (registro.presencasConfirmadas >= 1) selos.push(SELOS.presente);
-    if (registro.presencasAntecipadas >= 1) selos.push(SELOS.pontual);
-    if (registro.mensagens >= 5) selos.push(SELOS.vozAtiva);
-    if (bonusMissao >= 30) selos.push(SELOS.missionario);
-    if (pontos >= 50) selos.push(SELOS.lenda);
-    return { ...registro, pontos, selos };
-  }).sort((a, b) => b.pontos - a.pontos || a.usuarioId.localeCompare(b.usuarioId));
+  return Array.from(mapa.values()).map((registro) => pontuar(registro, bonusPorUsuario[registro.usuarioId] ?? 0))
+    .sort(ordenarRanking);
+}
+
+function ordenarRanking(a: MembroPontuado, b: MembroPontuado) {
+  return b.pontos - a.pontos || a.usuarioId.localeCompare(b.usuarioId);
+}
+
+function pontuar(registro: Omit<MembroPontuado, "pontos" | "selos">, bonusMissao: number): MembroPontuado {
+  const pontosMensagens = Math.min(registro.mensagens, 10) * 2;
+  const pontos = registro.eventosCriados * 10
+    + registro.presencasConfirmadas * 5
+    + registro.presencasAntecipadas * 3
+    + pontosMensagens
+    + bonusMissao;
+  const selos: Selo[] = [];
+  if (registro.eventosCriados >= 1) selos.push(SELOS.anfitriao);
+  if (registro.eventosCriados >= 3) selos.push(SELOS.organizador);
+  if (registro.presencasConfirmadas >= 1) selos.push(SELOS.presente);
+  if (registro.presencasAntecipadas >= 1) selos.push(SELOS.pontual);
+  if (registro.mensagens >= 5) selos.push(SELOS.vozAtiva);
+  if (bonusMissao >= 30) selos.push(SELOS.missionario);
+  if (pontos >= 50) selos.push(SELOS.lenda);
+  return { ...registro, pontos, selos };
+}
+
+export type ResumoEngajamento = { usuario_id: string; contagens: ContagensEngajamento; bonus: number };
+
+/** Contagens canônicas do banco; independentes do tamanho da janela de chat/eventos. */
+export function rankingPorResumo(resumos: ResumoEngajamento[]) {
+  return resumos.map(({ usuario_id, contagens: c, bonus }) => pontuar({
+    usuarioId: usuario_id, eventosCriados: c.eventos_criados,
+    presencasConfirmadas: c.presencas_confirmadas, presencasAntecipadas: c.presencas_antecipadas,
+    mensagens: c.mensagens,
+  }, bonus)).sort(ordenarRanking);
 }
 
 /** Resumo usado no perfil, onde não carregamos os dados completos do grupo. */

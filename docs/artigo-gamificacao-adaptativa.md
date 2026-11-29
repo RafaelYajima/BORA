@@ -1,3 +1,5 @@
+> **Nota de versão — 29/11/2026:** este artigo e seus resultados descrevem o motor TypeScript de referência e o experimento sintético original. A entrega de segurança subsequente move a autoridade de oferta/baseline/recompensa para o banco, adiciona elegibilidade e cadência semanal e remove writes diretos. Consulte `implantacao-correcoes.md`. Os resultados sintéticos não constituem avaliação empírica da nova versão em produção.
+
 # Gamificação adaptativa explicável em uma plataforma de encontros presenciais: o caso BORA 2.0
 
 **Autoria:** equipe de desenvolvimento do BORA 2.0  

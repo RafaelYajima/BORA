@@ -7,7 +7,7 @@ import { useAuth } from "@/components/auth-provider";
 import { GrupoCard } from "@/components/grupo-card";
 import { ListaEventos } from "@/components/eventos-lista";
 import { EmptyState, PageHeader, Spinner } from "@/components/ui";
-import { hojeISO } from "@/lib/format";
+import { hojeISO, eventoEncerrado } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import type { EventoComGrupo, Grupo } from "@/lib/types";
 
@@ -45,7 +45,7 @@ export default function DashboardPage() {
               .gte("data_evento", hojeISO())
               .order("data_evento")
               .order("hora_evento")
-              .limit(5)
+              .limit(50)
           : Promise.resolve({ data: [] }),
         supabase.from("presencas").select("id", { count: "exact", head: true }).eq("usuario_id", userId),
         Promise.all(
@@ -65,7 +65,7 @@ export default function DashboardPage() {
         nome: perfil?.nome ?? "Participante",
         grupos,
         totalMembros: Object.fromEntries(contagens),
-        eventos: (eventosData ?? []) as EventoComGrupo[],
+        eventos: ((eventosData ?? []) as EventoComGrupo[]).filter((e) => !eventoEncerrado(e)).slice(0, 5),
         totalPresencas: totalPresencas ?? 0,
       });
     })();
@@ -104,7 +104,7 @@ export default function DashboardPage() {
       <div className="mb-8 grid grid-cols-3 gap-3">
         {[
           { rotulo: "Grupos", valor: dados.grupos.length, icone: Users, cor: "text-primary" },
-          { rotulo: "Próximos", valor: dados.eventos.length, icone: CalendarDays, cor: "text-warning" },
+          { rotulo: "Em destaque", valor: dados.eventos.length, icone: CalendarDays, cor: "text-warning" },
           { rotulo: "Respostas", valor: dados.totalPresencas, icone: Ticket, cor: "text-success" },
         ].map(({ rotulo, valor, icone: Icone, cor }) => (
           <div key={rotulo} className="card p-4 sm:p-5">

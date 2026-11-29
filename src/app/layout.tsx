@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Script from "next/script";
+import "leaflet/dist/leaflet.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "BORA 2.0 — Seus eventos, seu grupos",
+  title: "BORA 2.0 — Seus eventos, seus grupos",
   description: "Organize grupos, crie eventos e combine presenças em um só lugar.",
 };
 
@@ -19,7 +20,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="pt-BR" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
-        <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
         <Script id="tema-inicial" strategy="beforeInteractive">
           {temaInicial}
         </Script>

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
-import { Spinner } from "@/components/ui";
+import { Erro, Spinner } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
 import type { Profile } from "@/lib/types";
 
@@ -24,38 +24,56 @@ export function useAuth() {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [valor, setValor] = useState<AuthValue | null>(null);
+  const [erro, setErro] = useState("");
+  const [tentativa, setTentativa] = useState(0);
 
   useEffect(() => {
     let ativo = true;
-    (async () => {
-      const supabase = createClient();
-      const { data } = await supabase.auth.getUser();
-      if (!data.user) {
-        router.replace("/login");
-        return;
-      }
-      const { data: perfil } = await supabase
-        .from("profiles")
-        .select("id, nome, tag, foto, criado_em")
-        .eq("id", data.user.id)
-        .maybeSingle();
-      if (!perfil) {
-        await supabase.auth.signOut();
-        router.replace("/login");
-        return;
-      }
+    let sequencia = 0;
+    let temporizador: ReturnType<typeof setTimeout> | undefined;
+    const supabase = createClient();
+    const entrar = () => {
       if (!ativo) return;
-      setValor({
-        userId: data.user.id,
-        email: data.user.email ?? "",
-        perfil: perfil as Profile,
-        atualizarPerfil: (patch) =>
-          setValor((atual) => (atual ? { ...atual, perfil: { ...atual.perfil, ...patch } } : atual)),
-      });
-    })();
-    return () => { ativo = false; };
-  }, [router]);
+      setValor(null);
+      const destino = `${window.location.pathname}${window.location.search}`;
+      router.replace(`/login?next=${encodeURIComponent(destino)}`);
+    };
+    async function carregar() {
+      const versao = ++sequencia;
+      try {
+        const { data, error } = await supabase.auth.getUser();
+        if (!ativo || versao !== sequencia) return;
+        if (error && error.name !== "AuthSessionMissingError") throw error;
+        if (!data.user) return entrar();
+        const usuario = data.user;
+        setValor((atual) => atual?.userId === usuario.id ? atual : null);
+        const { data: perfil, error: erroPerfil } = await supabase.from("profiles")
+          .select("id, nome, tag, foto, criado_em").eq("id", usuario.id).maybeSingle();
+        if (erroPerfil) throw erroPerfil;
+        if (!perfil) throw new Error("Seu perfil não está disponível. Tente novamente ou contate o suporte.");
+        if (!ativo || versao !== sequencia) return;
+        setErro("");
+        setValor({
+          userId: usuario.id, email: usuario.email ?? "", perfil: perfil as Profile,
+          atualizarPerfil: (patch) => setValor((atual) => atual ? { ...atual, perfil: { ...atual.perfil, ...patch } } : atual),
+        });
+      } catch {
+        if (ativo && versao === sequencia) setErro("Não foi possível carregar sua conta. Verifique a conexão e tente novamente.");
+      }
+    }
+    void carregar();
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((evento) => {
+      if (evento === "SIGNED_OUT") { sequencia++; entrar(); }
+      // Não aguardar chamadas Supabase dentro do callback de Auth (lock do SDK).
+      if (evento === "SIGNED_IN" || evento === "USER_UPDATED") {
+        clearTimeout(temporizador);
+        temporizador = setTimeout(() => { void carregar(); }, 0);
+      }
+    });
+    return () => { ativo = false; clearTimeout(temporizador); subscription.unsubscribe(); };
+  }, [router, tentativa]);
 
+  if (erro) return <div className="mx-auto max-w-lg space-y-4 p-6"><Erro mensagem={erro} /><button type="button" className="btn-primary" onClick={() => { setErro(""); setTentativa((v) => v + 1); }}>Tentar novamente</button></div>;
   if (!valor) return <Spinner label="Carregando sua conta..." />;
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>;
 }

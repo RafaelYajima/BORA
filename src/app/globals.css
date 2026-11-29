@@ -126,3 +126,8 @@ h1, h2, h3, h4, .font-display {
 .dark .leaflet-container { background: #111a2e; }
 .dark .leaflet-bar a { background: #111a2e; color: #f1f5f9; border-color: #263553; }
 .leaflet-container { font-family: var(--font-sans); z-index: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

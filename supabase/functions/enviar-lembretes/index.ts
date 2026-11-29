@@ -1,196 +1,90 @@
-// Edge Function sem dependências externas: usa apenas fetch/Web Crypto nativos do Deno.
-// Chamada por pg_cron a cada hora. Secrets: CRON_SECRET, VAPID_PUBLIC_KEY,
-// VAPID_PRIVATE_KEY, VAPID_SUBJECT. Opcional para e-mail: RESEND_API_KEY, EMAIL_FROM.
+// Deploy: supabase functions deploy enviar-lembretes --no-verify-jwt
+// Autenticada exclusivamente pelo CRON_SECRET, nunca pela sessão de um usuário.
+// @deno-types="npm:@types/web-push@3.6.4"
+import webpush from "npm:web-push@3.6.7";
+import { endpointPushPermitido, escaparHtml } from "../_shared/push.ts";
 
-const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret",
+type Pendente = {
+  lembrete_id: string; evento_id: string; evento_nome: string; inicio: string;
+  local_evento: string | null; usuario_id: string; email: string;
+  canal: "push" | "email"; janela: "24h" | "1h";
 };
-
-function bytesDeBase64Url(valor: string) {
-  const base64 = valor.replace(/-/g, "+").replace(/_/g, "/");
-  const preenchido = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
-  const binario = atob(preenchido);
-  return Uint8Array.from(binario, (c) => c.charCodeAt(0));
-}
-
-function base64Url(bytes: Uint8Array) {
-  let texto = "";
-  bytes.forEach((b) => { texto += String.fromCharCode(b); });
-  return btoa(texto).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function paraDer(raw: Uint8Array) {
-  const normalizar = (parte: Uint8Array) => {
-    let inicio = 0;
-    while (inicio < parte.length - 1 && parte[inicio] === 0) inicio++;
-    let bytes = parte.slice(inicio);
-    if (bytes[0] & 0x80) bytes = new Uint8Array([0, ...bytes]);
-    return bytes;
-  };
-  const r = normalizar(raw.slice(0, 32));
-  const s = normalizar(raw.slice(32));
-  const tamanho = 2 + r.length + 2 + s.length;
-  return new Uint8Array([0x30, tamanho, 0x02, r.length, ...r, 0x02, s.length, ...s]);
-}
-
-async function jwtVapid(endpoint: string) {
-  const publicKey = Deno.env.get("VAPID_PUBLIC_KEY")!;
-  const privateKey = Deno.env.get("VAPID_PRIVATE_KEY")!;
-  const publicBytes = bytesDeBase64Url(publicKey);
-  const jwk = {
-    kty: "EC",
-    crv: "P-256",
-    x: base64Url(publicBytes.slice(1, 33)),
-    y: base64Url(publicBytes.slice(33, 65)),
-    d: privateKey,
-  };
-  const chave = await crypto.subtle.importKey(
-    "jwk",
-    jwk,
-    { name: "ECDSA", namedCurve: "P-256" },
-    false,
-    ["sign"],
-  );
-  const cabecalho = base64Url(new TextEncoder().encode(JSON.stringify({ alg: "ES256", typ: "JWT" })));
-  const carga = base64Url(new TextEncoder().encode(JSON.stringify({
-    aud: new URL(endpoint).origin,
-    exp: Math.floor(Date.now() / 1000) + 43200,
-    sub: Deno.env.get("VAPID_SUBJECT") ?? "mailto:contato@bora.app",
-  })));
-  const entrada = `${cabecalho}.${carga}`;
-  const bruta = new Uint8Array(await crypto.subtle.sign(
-    { name: "ECDSA", hash: "SHA-256" },
-    chave,
-    new TextEncoder().encode(entrada),
-  ));
-  return `${entrada}.${base64Url(paraDer(bruta))}`;
-}
-
-function escapar(texto: string) {
-  return texto
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
+type Inscricao = { endpoint: string; p256dh: string; auth: string };
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const json = (corpo: unknown, status = 200) => new Response(JSON.stringify(corpo), {
-    status,
-    headers: { ...cors, "Content-Type": "application/json" },
+    status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
-
+  if (req.method !== "POST") return json({ erro: "Método não permitido" }, 405);
   const segredo = Deno.env.get("CRON_SECRET");
-  if (!segredo || req.headers.get("x-cron-secret") !== segredo) {
-    return json({ erro: "Não autorizado" }, 401);
-  }
-
-  const url = Deno.env.get("SUPABASE_URL")!;
-  const chave = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  const cabecalhosRest = {
-    apikey: chave,
-    Authorization: `Bearer ${chave}`,
-    "Content-Type": "application/json",
-  };
-
-  try {
-    const respostaPendentes = await fetch(`${url}/rest/v1/rpc/buscar_lembretes_pendentes`, {
-      method: "POST",
-      headers: cabecalhosRest,
-      body: "{}",
+  if (!segredo || req.headers.get("x-cron-secret") !== segredo) return json({ erro: "Não autorizado" }, 401);
+  const url = Deno.env.get("SUPABASE_URL"), chave = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !chave) return json({ erro: "Configuração do serviço incompleta" }, 500);
+  const cabecalhos = { apikey: chave, Authorization: `Bearer ${chave}`, "Content-Type": "application/json" };
+  const rest = async (caminho: string, method = "GET", body?: unknown) => {
+    const r = await fetch(`${url}/rest/v1/${caminho}`, {
+      method, headers: cabecalhos, body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(10000), redirect: "error",
     });
-    if (!respostaPendentes.ok) {
-      return json({ erro: `Falha ao consultar lembretes: ${await respostaPendentes.text()}` }, 500);
-    }
-    const pendentes = await respostaPendentes.json() as Array<{
-      lembrete_id: string;
-      evento_nome: string;
-      local_evento: string | null;
-      usuario_id: string;
-      email: string;
-      canal: "push" | "email";
-      janela: "24h" | "1h";
-    }>;
-
-    let enviados = 0;
-    let erros = 0;
-
+    if (!r.ok) throw new Error(`REST ${r.status}`); // não registrar dados pessoais ou tokens
+    const texto = await r.text();
+    return texto ? JSON.parse(texto) : null;
+  };
+  let processados = 0, enviados = 0, erros = 0;
+  const inicioExecucao = Date.now();
+  try {
+    const pendentes = await rest("rpc/buscar_lembretes_pendentes", "POST", {}) as Pendente[];
     for (const item of pendentes) {
-      const quando = item.janela === "24h" ? "em 24 horas" : "em 1 hora";
-      const corpo = `Seu encontro ${item.evento_nome} começa ${quando}.${item.local_evento ? ` Local: ${item.local_evento}.` : ""}`;
+      if (Date.now() - inicioExecucao > 45000) break; // restante fica na fila, sem claim
+      const token = await rest("rpc/reservar_lembrete", "POST", { p_lembrete: item.lembrete_id, p_janela: item.janela }) as string | null;
+      if (!token) continue;
+      processados++;
       let sucesso = false;
-
-      if (item.canal === "push") {
-        const resposta = await fetch(
-          `${url}/rest/v1/push_subscriptions?usuario_id=eq.${encodeURIComponent(item.usuario_id)}&select=endpoint,p256dh,auth`,
-          { headers: cabecalhosRest },
-        );
-        const assinaturas = await resposta.json() as Array<{ endpoint: string }>;
-        const publicKey = Deno.env.get("VAPID_PUBLIC_KEY")!;
-
-        for (const assinatura of assinaturas) {
-          try {
-            const autorizacao = await jwtVapid(assinatura.endpoint);
-            const envio = await fetch(assinatura.endpoint, {
-              method: "POST",
-              headers: {
-                Authorization: `vapid t=${autorizacao}, k=${publicKey}`,
-                TTL: "86400",
-                Urgency: "high",
-              },
-              body: null,
-            });
-            if (envio.ok || envio.status === 201) {
-              sucesso = true;
-              enviados++;
-            } else {
-              erros++;
-              if (envio.status === 404 || envio.status === 410) {
-                await fetch(
-                  `${url}/rest/v1/push_subscriptions?endpoint=eq.${encodeURIComponent(assinatura.endpoint)}`,
-                  { method: "DELETE", headers: cabecalhosRest },
-                );
-              }
-            }
-          } catch {
-            erros++;
-          }
-        }
-      } else if (item.canal === "email") {
-        const apiKey = Deno.env.get("RESEND_API_KEY");
-        if (apiKey && item.email) {
-          const resposta = await fetch("https://api.resend.com/emails", {
-            method: "POST",
-            headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              from: Deno.env.get("EMAIL_FROM") ?? "BORA! <onboarding@resend.dev>",
-              to: [item.email],
-              subject: `Lembrete: ${item.evento_nome} começa ${quando}`,
-              html: `<h2>${escapar(item.evento_nome)}</h2><p>${escapar(corpo)}</p>`,
-            }),
+      try {
+        const horario = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }).format(new Date(item.inicio));
+        const corpo = `${item.evento_nome}: ${horario}.${item.local_evento ? ` Local: ${item.local_evento}.` : ""}`;
+        if (item.canal === "push") {
+          const publico = Deno.env.get("VAPID_PUBLIC_KEY"), privado = Deno.env.get("VAPID_PRIVATE_KEY");
+          if (!publico || !privado) throw new Error("VAPID não configurado");
+          const inscricoes = await rest(`push_subscriptions?usuario_id=eq.${encodeURIComponent(item.usuario_id)}&select=endpoint,p256dh,auth`) as Inscricao[];
+          const resultados = await Promise.all(inscricoes.map(async (s) => {
+            if (!endpointPushPermitido(s.endpoint)) return false;
+            try {
+              // Biblioteca implementa VAPID/JWS correto e criptografia aes128gcm do payload.
+              const detalhes = webpush.generateRequestDetails({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({
+                title: "BORA! Lembrete de encontro", body: corpo,
+                url: `/checkin?evento=${item.evento_id}`, tag: `bora-${item.evento_id}-${item.janela}`,
+              }), { TTL: 3600, urgency: "high", vapidDetails: {
+                subject: Deno.env.get("VAPID_SUBJECT") ?? "mailto:contato@bora.app", publicKey: publico, privateKey: privado,
+              } });
+              const r = await fetch(s.endpoint, {
+                method: "POST", headers: detalhes.headers, body: new Uint8Array(detalhes.body ?? []),
+                signal: AbortSignal.timeout(10000), redirect: "error",
+              });
+              if (r.status === 404 || r.status === 410) await rest(`push_subscriptions?endpoint=eq.${encodeURIComponent(s.endpoint)}`, "DELETE");
+              return r.ok;
+            } catch { return false; }
+          }));
+          // Pelo menos um dispositivo recebeu. Entrega push é at-least-once em retries/crashes.
+          sucesso = resultados.some(Boolean);
+        } else {
+          const apiKey = Deno.env.get("RESEND_API_KEY"), from = Deno.env.get("EMAIL_FROM");
+          if (!apiKey || !from) throw new Error("E-mail não configurado");
+          const r = await fetch("https://api.resend.com/emails", {
+            method: "POST", signal: AbortSignal.timeout(10000), redirect: "error",
+            headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "Idempotency-Key": `bora-${item.lembrete_id}-${item.janela}` },
+            body: JSON.stringify({ from, to: [item.email], subject: `Lembrete: ${item.evento_nome}`, html: `<p>${escaparHtml(corpo)}</p>` }),
           });
-          if (resposta.ok) {
-            sucesso = true;
-            enviados++;
-          } else {
-            erros++;
-          }
+          sucesso = r.ok;
         }
-      }
-
-      if (sucesso) {
-        await fetch(`${url}/rest/v1/rpc/marcar_lembrete_enviado`, {
-          method: "POST",
-          headers: cabecalhosRest,
-          body: JSON.stringify({ p_lembrete: item.lembrete_id, p_janela: item.janela }),
-        });
-      }
+      } catch { sucesso = false; }
+      const finalizado = await rest("rpc/finalizar_lembrete", "POST", {
+        p_lembrete: item.lembrete_id, p_janela: item.janela, p_token: token, p_sucesso: sucesso,
+      });
+      if (sucesso && finalizado) enviados++; else erros++;
     }
-
-    return json({ processados: pendentes.length, enviados, erros });
-  } catch (erro) {
-    return json({ erro: String(erro) }, 500);
+    return json({ processados, enviados, erros });
+  } catch {
+    return json({ erro: "Falha no processamento dos lembretes", processados, enviados, erros }, 500);
   }
 });

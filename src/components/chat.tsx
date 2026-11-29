@@ -13,21 +13,25 @@ export function ChatGrupo({
   perfis,
   mensagens: iniciais,
   podeEnviar,
+  onAtualizar,
 }: {
   grupoId: string;
   usuarioId: string;
   perfis: Record<string, Profile>;
   mensagens: Mensagem[];
   podeEnviar: boolean;
+  onAtualizar?: () => void;
 }) {
   const [mensagens, setMensagens] = useState(iniciais);
   const [texto, setTexto] = useState("");
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [perfisAtuais, setPerfisAtuais] = useState(perfis);
   const fim = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    fim.current?.scrollIntoView({ behavior: "smooth" });
+    const lista = fim.current?.parentElement;
+    if (lista) lista.scrollTop = lista.scrollHeight;
   }, [mensagens.length]);
 
   useEffect(() => {
@@ -39,14 +43,14 @@ export function ChatGrupo({
         { event: "INSERT", schema: "public", table: "mensagens", filter: `grupo_id=eq.${grupoId}` },
         async (payload) => {
           const nova = payload.new as Mensagem;
-          setMensagens((lista) => (lista.some((m) => m.id === nova.id) ? lista : [...lista, nova]));
+          setMensagens((lista) => (lista.some((m) => m.id === nova.id) ? lista : [...lista, nova].slice(-150)));
           if (!perfis[nova.usuario_id]) {
             const { data } = await supabase
               .from("profiles")
               .select("id, nome, tag, foto, criado_em")
               .eq("id", nova.usuario_id)
               .maybeSingle();
-            if (data) perfis[nova.usuario_id] = data as Profile;
+            if (data) setPerfisAtuais((atuais) => ({ ...atuais, [nova.usuario_id]: data as Profile }));
           }
         },
       )
@@ -75,8 +79,9 @@ export function ChatGrupo({
       return;
     }
     const enviada = data as Mensagem;
-    setMensagens((lista) => (lista.some((m) => m.id === enviada.id) ? lista : [...lista, enviada]));
+    setMensagens((lista) => (lista.some((m) => m.id === enviada.id) ? lista : [...lista, enviada].slice(-150)));
     setTexto("");
+    onAtualizar?.();
   }
 
   return (
@@ -93,7 +98,7 @@ export function ChatGrupo({
           <p className="py-10 text-center text-sm text-muted">Nenhuma mensagem ainda. Diga oi! 👋</p>
         )}
         {mensagens.map((mensagem) => {
-          const autor = perfis[mensagem.usuario_id];
+          const autor = perfisAtuais[mensagem.usuario_id] ?? perfis[mensagem.usuario_id];
           const meu = mensagem.usuario_id === usuarioId;
           return (
             <div key={mensagem.id} className={`flex gap-2 ${meu ? "flex-row-reverse" : ""}`}>
@@ -117,6 +122,7 @@ export function ChatGrupo({
         <form onSubmit={enviar} className="flex gap-2 border-t border-line p-3">
           <input
             className="input py-2.5"
+            aria-label="Mensagem para o grupo"
             maxLength={1000}
             placeholder="Escreva uma mensagem..."
             value={texto}

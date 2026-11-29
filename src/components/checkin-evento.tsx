@@ -19,7 +19,6 @@ export function CheckinEvento({
   organizador: boolean;
 }) {
   const [tokenPresenca, setTokenPresenca] = useState<string | null>(null);
-  const [tokenPagamento, setTokenPagamento] = useState<string | null>(null);
   const [checkins, setCheckins] = useState<EventoCheckin[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
@@ -39,28 +38,13 @@ export function CheckinEvento({
           if (error) setErro(error.message);
           else setCheckins((data ?? []) as unknown as EventoCheckin[]);
         }),
-      supabase
-        .from("eventos")
-        .select("codigo_presenca, codigo_pagamento")
-        .eq("id", eventoId)
-        .single()
-        .then(({ data, error }) => {
-          if (!ativo) return;
-          if (error) setErro(error.message);
-          else {
-            setTokenPresenca(data?.codigo_presenca ?? null);
-            setTokenPagamento(data?.codigo_pagamento ?? null);
-          }
-        }),
     ];
     if (organizador) {
-      // O token de check-in agora é obtido via campo `codigo_presenca` na tabela, mas se precisar rotacionar via RPC:
       consultas.push(
         supabase.rpc("obter_token_checkin", { p_evento: eventoId }).then(({ data, error }) => {
           if (!ativo) return;
           if (error) setErro(error.message);
-          // Mantém a lógica de rotação se o campo não estiver preenchido ou para compatibilidade
-          else if (typeof data === "string" && !tokenPresenca) setTokenPresenca(data);
+          else if (typeof data === "string") setTokenPresenca(data);
         }),
       );
     }
@@ -79,23 +63,7 @@ export function CheckinEvento({
     }
     if (typeof data === "string") {
       setTokenPresenca(data);
-      // Atualiza no banco se necessário (opcional, depende da lógica do backend)
     }
-  }
-
-  async function rotacionarPagamento() {
-    setErro("");
-    // Aqui seria o RPC para gerar/rotacionar o código de pagamento (Pix)
-    // Exemplo: await createClient().rpc("rotacionar_token_pagamento", { p_evento: eventoId })
-    // Por enquanto, simulamos a geração de um código (ou usamos o que já está no banco)
-    const novoCodigo = `pix-${eventoId}-${Math.random().toString(36).substring(2, 10)}`;
-    setTokenPagamento(novoCodigo);
-    // Atualizar no banco:
-    const { error } = await createClient()
-      .from("eventos")
-      .update({ codigo_pagamento: novoCodigo })
-      .eq("id", eventoId);
-    if (error) setErro(error.message);
   }
 
   const meuCheckin = checkins.find((checkin) => checkin.usuario_id === usuarioId);
@@ -143,31 +111,15 @@ export function CheckinEvento({
         <p className="text-xs text-danger">Não foi possível gerar o QR de presença. Verifique se você é o organizador do evento.</p>
       )}
 
-      {tokenPagamento && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
-            <QrCode size={15} className="text-primary" /> QR de pagamento (PIX)
-          </span>
-          <button type="button" onClick={rotacionarPagamento} className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
-            <RotateCw size={12} /> Gerar novo QR
-          </button>
-        </div>
-      )}
-
-      {tokenPagamento ? (
-        <div className="flex flex-wrap items-center gap-4 rounded-xl bg-soft/40 p-3 mt-2">
-          <div className="rounded-xl bg-white p-2">
-            <QRCodeSVG value={tokenPagamento} size={128} level="M" includeMargin={false} />
-          </div>
-          <div className="min-w-0 text-xs text-muted">
-            <p className="font-semibold text-ink">Escaneie para pagar o evento via PIX.</p>
-            <p className="mt-1">O código é gerado pelo organizador. Se o código vazar, gere um novo.</p>
-          </div>
-        </div>
-      ) : tokenPresenca && organizador ? (
-         // Se não houver token de pagamento mas houver presença, mostra aviso (opcional)
-         <p className="text-xs text-muted mt-2">Nenhum código de pagamento configurado para este evento.</p>
-      ) : null}
+      <p className="text-xs text-muted">Check-in disponível de 2h antes até 12h após o início. Não é comprovante de pagamento.</p>
+      <button type="button" className="text-xs font-semibold text-primary" onClick={() => {
+        createClient().from("evento_checkins")
+          .select("id, evento_id, usuario_id, criado_em, profiles(id, nome, tag, foto)")
+          .eq("evento_id", eventoId).order("criado_em").then(({ data, error }) => {
+            if (error) setErro(error.message);
+            else setCheckins((data ?? []) as unknown as EventoCheckin[]);
+          });
+      }}>Atualizar check-ins</button>
 
       <div>
         <button type="button" onClick={() => setAberto((valor) => !valor)} className="text-xs font-semibold text-primary hover:underline" aria-expanded={aberto}>
