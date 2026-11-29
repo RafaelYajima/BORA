@@ -1,3 +1,10 @@
+import type {
+  Dificuldade,
+  MetricaMissao,
+  PerfilEngajamento,
+  TipoMissao,
+} from "./gamificacao-adaptativa";
+
 export type Profile = {
   id: string;
   nome: string;
@@ -102,4 +109,25 @@ export type EventoCheckin = {
 
 export type EventoComGrupo = Evento & {
   grupos?: Pick<Grupo, "id" | "nome" | "codigo">;
+};
+
+export type MissaoStatus = "oferecida" | "aceita" | "recusada" | "concluida" | "expirada";
+
+export type MissaoAdaptativa = {
+  id: string;
+  usuario_id: string;
+  grupo_id: string;
+  tipo: TipoMissao;
+  metrica: MetricaMissao;
+  meta: number;
+  dificuldade: Dificuldade;
+  recompensa: number;
+  perfil: PerfilEngajamento;
+  justificativa: string;
+  baseline: Record<string, number>;
+  status: MissaoStatus;
+  criado_em: string;
+  expira_em: string;
+  aceita_em: string | null;
+  concluida_em: string | null;
 };

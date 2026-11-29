@@ -1,0 +1,48 @@
+{
+  "data_referencia": "2026-11-18",
+  "parametros": {
+    "sementes": 30,
+    "usuarios_por_semente": 200,
+    "semanas": 10,
+    "epsilon": 0.12,
+    "amostras_por_condicao": 60000
+  },
+  "resultados": [
+    {
+      "politica": "fixa",
+      "taxa_aceite": 0.572,
+      "taxa_conclusao": 0.341,
+      "pontos_por_usuario": 27.283,
+      "regret_medio": 9.469,
+      "desvio_regret": 0.196,
+      "adequacao_dificuldade": 0.096,
+      "tipos_utilizados": 1
+    },
+    {
+      "politica": "aleatoria",
+      "taxa_aceite": 0.579,
+      "taxa_conclusao": 0.349,
+      "pontos_por_usuario": 37.236,
+      "regret_medio": 8.558,
+      "desvio_regret": 0.261,
+      "adequacao_dificuldade": 0.146,
+      "tipos_utilizados": 4
+    },
+    {
+      "politica": "adaptativa",
+      "taxa_aceite": 0.586,
+      "taxa_conclusao": 0.355,
+      "pontos_por_usuario": 42.375,
+      "regret_medio": 8.065,
+      "desvio_regret": 0.234,
+      "adequacao_dificuldade": 0.142,
+      "tipos_utilizados": 4
+    }
+  ],
+  "comparacao": {
+    "ganho_conclusao_vs_fixa": "4%",
+    "reducao_regret_vs_fixa": "15%",
+    "pontos_adaptativa_menos_aleatoria": 5.139,
+    "reducao_regret_vs_aleatoria": "6%"
+  }
+}
