@@ -2,7 +2,13 @@
 
 ## Estado e escopo
 
-Implementação na branch `arena/58bde9a9-bora`, sobre a versão com migrações `0001`–`0013`. A migração nova é **`0014_pagamentos_manuais.sql`**. Não foi aplicada ao Supabase remoto nesta etapa, nem foi feito merge/deploy deste recurso em produção. O registro `implantacao-2026-11-29.md` refere-se à entrega anterior.
+Implementação na branch `arena/58bde9a9-bora`, PR #20, sobre a versão com migrações `0001`–`0013`. Após autorização explícita do responsável, **`0014_pagamentos_manuais.sql` foi aplicada em 29/11/2026 ao BORA2.0**, referência `prkvntobbkxjyefcvloe`, com versão remota `20261129230506` e nome `bora_0014_pagamentos_manuais`. A publicação do frontend é acompanhada pelos checks do PR/commit de merge. O registro `implantacao-2026-11-29.md` refere-se à entrega anterior.
+
+Antes da migração foi preservada uma cópia lógica privada das 19 tabelas públicas e metadados de funções/policies/ACLs/triggers em `bora_backup_pagamentos_20261129`, com contagens conferidas e acesso negado aos clientes e `service_role`. Essa cópia no próprio banco não substitui backup externo/PITR, não inclui Auth/arquivos de Storage e não recria constraints/índices/defaults das tabelas CTAS. Não houve staging separado ou teste de restauração integral.
+
+Após aplicar o SQL, foram conferidos RLS das três tabelas, ausência de writes diretos e acesso às RPCs somente por autenticados (com autorização interna). Um smoke transacional no PostgreSQL remoto passou para evento gratuito/pago, declaração PIX/dinheiro, valor canônico, idempotência, conferência/correção, versões desatualizadas, bloqueio de exclusão e isolamento de terceiros. Todas as escritas sintéticas foram revertidas; nenhum registro financeiro de teste persistiu, nenhuma conta foi criada e nenhuma transferência foi feita. As contagens de perfis/grupos/eventos existentes foram preservadas. Não houve alteração de secrets, Edge Functions ou cron.
+
+Esses testes SQL não substituem navegação E2E/PostgREST autenticado no navegador, compatibilidade com bancos ou concorrência entre conexões. O roteiro manual abaixo permanece necessário.
 
 O responsável escolheu **PIX com conferência manual e dinheiro**. Não se trata de gateway ou confirmação bancária: o BORA não recebe dinheiro, não lê extrato, não valida titularidade de conta/chave no DICT e não faz estorno. A sintaxe da chave e o BR Code são validados localmente, mas a validade bancária e a entrega de valores dependem do banco e da conferência humana. Sem cartão, parcelamento, divisão de valores, pagamentos parciais ou comprovantes anexados.
 
