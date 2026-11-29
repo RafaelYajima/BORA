@@ -8,6 +8,9 @@ import { destinoInterno } from "../src/lib/navegacao";
 import { textoPopup } from "../src/lib/mapa-texto";
 import { calcularPontuacao, rankingPorResumo } from "../src/lib/pontuacao";
 import { endpointPushPermitido, escaparHtml } from "../supabase/functions/_shared/push";
+import { crc16Pix, gerarPixCopiaCola, lerCentavos, chavePixValida } from "../src/lib/pagamentos";
+import { PagamentoEvento } from "../src/components/pagamento-evento";
+import { createClient } from "../src/lib/supabase/client";
 import { ListaEventos } from "../src/components/eventos-lista";
 import type { Evento } from "../src/lib/types";
 
@@ -74,6 +77,33 @@ async function main() {
   assert.equal(escaparHtml('<a href="x">&'), "&lt;a href=&quot;x&quot;&gt;&amp;");
   console.log("OK allowlist de provedores push e escape de e-mail");
 
+  assert.equal(crc16Pix("123456789"), "29B1"); // vetor padrão CRC-16/CCITT-FALSE
+  for (const [entrada, esperado] of [["25,90",2590],["25.9",2590],["0,01",1],["999999,99",99999999],["25",2500]] as const) assert.equal(lerCentavos(entrada),esperado);
+  for (const valor of ["0","-1","1e3","25,001","1.000,00","NaN","1000000"]) assert.equal(lerCentavos(valor),null);
+  const configPix={valor_centavos:2590,pix_chave:"recebedor@example.test",pix_nome:"José da Silva",pix_cidade:"Araçatuba"};
+  const codigo=gerarPixCopiaCola(configPix);
+  const parseTlv=(texto:string) => {
+    const campos:Record<string,string>={};
+    while(texto.length) {
+      const tag=texto.slice(0,2), tamanho=Number(texto.slice(2,4));
+      assert.ok(Number.isFinite(tamanho) && tamanho>0);
+      campos[tag]=texto.slice(4,4+tamanho); assert.equal(campos[tag].length,tamanho);
+      texto=texto.slice(4+tamanho);
+    }
+    return campos;
+  };
+  const campos=parseTlv(codigo);
+  assert.equal(campos["00"],"01"); assert.equal(campos["53"],"986"); assert.equal(campos["54"],"25.90");
+  assert.equal(campos["59"],"JOSE DA SILVA"); assert.equal(campos["60"],"ARACATUBA");
+  assert.equal(parseTlv(campos["26"])["01"],configPix.pix_chave);
+  assert.equal(parseTlv(campos["62"])["05"],"***");
+  assert.equal(codigo.slice(-4),crc16Pix(codigo.slice(0,-4)));
+  for (const chave of ["12345678901","recebedor@example.test","+5518999999999","123e4567-e89b-12d3-a456-426614174000"]) assert.ok(chavePixValida(chave));
+  assert.throws(()=>gerarPixCopiaCola({...configPix,pix_chave:"https://invalido.test"}));
+  assert.throws(()=>gerarPixCopiaCola({...configPix,valor_centavos:0}));
+  assert.throws(()=>gerarPixCopiaCola({...configPix,pix_nome:"💰"}));
+  console.log("OK centavos exatos, validação PIX, TLV e vetor CRC-16 conhecido");
+
   // Regressão real de React: a mesma instância recebe outro conjunto ao trocar abas.
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
   const root = createRoot(dom.window.document.getElementById("root")!);
@@ -83,7 +113,62 @@ async function main() {
   assert.match(dom.window.document.body.textContent!, /Lista B/);
   assert.doesNotMatch(dom.window.document.body.textContent!, /Lista A/);
   await act(async () => { root.unmount(); });
-  dom.window.close();
   console.log("OK troca de lista/aba na mesma instância React não conserva eventos antigos");
+
+  // API simulada: esta prova de UI não conecta ao Supabase nem envia pagamentos.
+  process.env.NEXT_PUBLIC_SUPABASE_URL="https://teste.supabase.co";
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY="chave-publica-ficticia-para-teste-local";
+  const fetchOriginal=globalThis.fetch;
+  // JSDOM não implementa canais entre abas; o BroadcastChannel do Node manteria o teste aberto.
+  const canalOriginal=globalThis.BroadcastChannel;
+  Object.defineProperty(globalThis,"BroadcastChannel",{value:undefined,writable:true,configurable:true});
+  let declaracao:Record<string,unknown>|null=null, adminPagamento=false, recebido=false;
+  const chamadas:string[]=[];
+  dom.window.confirm=()=>true;
+  globalThis.fetch=async (input,init) => {
+    const url=String(input); chamadas.push(url);
+    if(url.includes("evento_pagamento_config")) return Response.json({...configPix,pix_nome:"JOSE DA SILVA",pix_cidade:"ARACATUBA",evento_id:"evento-pago",versao:"versao-config",aceita_pix:true,aceita_dinheiro:true});
+    if(url.includes("rpc/pode_gerenciar_pagamento")) return Response.json(adminPagamento);
+    if(url.includes("rpc/informar_pagamento_evento")) {
+      assert.deepEqual(JSON.parse(String(init?.body)),{p_evento:"evento-pago",p_forma:"pix",p_versao:"versao-config"});
+      declaracao={versao:"versao-pagamento",id:"pagamento",usuario_id:"ativo",evento_id:"evento-pago",valor_centavos:2590,forma:"pix",status:"informado",informado_em:"2026-11-29T12:00:00Z",observacao:null};
+      return Response.json("pagamento");
+    }
+    if(url.includes("rpc/revisar_pagamento_evento")) {
+      recebido=true; declaracao={...declaracao,status:"confirmado"};return Response.json(true);
+    }
+    if(url.includes("/evento_pagamentos?")) return Response.json(url.includes("usuario_id=eq.") ? declaracao : declaracao ? [{...declaracao,profiles:{nome:"Teste",tag:"#1234"}}] : []);
+    throw new Error(`Fetch inesperado no teste: ${url}`);
+  };
+  const rootPagamento=createRoot(dom.window.document.getElementById("root")!);
+  const botao=(texto:string)=>Array.from(dom.window.document.querySelectorAll("button")).find(b=>b.textContent===texto)!;
+  async function clicar(texto:string) {
+    assert.ok(botao(texto),`Botão ${texto}`);
+    await act(async()=>{botao(texto).click();await new Promise(r=>setTimeout(r,25));});
+  }
+  try {
+    await act(async()=>{rootPagamento.render(createElement(PagamentoEvento,{eventoId:"evento-pago",usuarioId:"ativo"}));});
+    assert.equal(chamadas.length,0); // carregamento sob demanda
+    await clicar(" Pagamento do evento");
+    assert.match(dom.window.document.body.textContent!,/25,90/);
+    assert.ok(dom.window.document.body.textContent!.includes("Não" ) || dom.window.document.body.textContent!.includes("não"));
+    assert.equal(recebido,false);
+    await clicar("Já fiz o PIX — informar ao organizador");
+    assert.match(dom.window.document.body.textContent!,/Aguardando conferência/);
+    assert.equal(recebido,false);
+    assert.doesNotMatch(dom.window.document.body.textContent!,/Recebimento confirmado manualmente/);
+    adminPagamento=true;
+    await clicar("Atualizar pagamentos");
+    await clicar("Confirmar recebimento");
+    assert.equal(recebido,true);
+    assert.match(dom.window.document.body.textContent!,/Recebimento confirmado manualmente/);
+    console.log("OK React: PIX informado não confirma recebimento; conferência manual separada");
+  } finally {
+    await act(async()=>{rootPagamento.unmount();});
+    await createClient().auth.stopAutoRefresh();
+    globalThis.fetch=fetchOriginal;
+    globalThis.BroadcastChannel=canalOriginal;
+    dom.window.close();
+  }
 }
 main().catch((e) => { console.error(e); process.exitCode = 1; });

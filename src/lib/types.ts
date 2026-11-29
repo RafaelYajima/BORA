@@ -131,3 +131,29 @@ export type MissaoAdaptativa = {
   aceita_em: string | null;
   concluida_em: string | null;
 };
+
+export type EventoPagamentoConfig = {
+  versao: string;
+  evento_id: string;
+  valor_centavos: number;
+  aceita_pix: boolean;
+  aceita_dinheiro: boolean;
+  pix_chave: string | null;
+  pix_nome: string | null;
+  pix_cidade: string | null;
+};
+
+export type EventoPagamento = {
+  versao: string;
+  id: string;
+  evento_id: string;
+  usuario_id: string;
+  valor_centavos: number;
+  forma: "pix" | "dinheiro";
+  status: "informado" | "confirmado" | "recusado";
+  informado_em: string;
+  revisado_em: string | null;
+  revisado_por: string | null;
+  observacao: string | null;
+  profiles?: Pick<Profile, "nome" | "tag"> | null;
+};

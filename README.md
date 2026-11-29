@@ -73,7 +73,8 @@ As migrações estão em `supabase/migrations/`:
 - `0010_gamificacao_adaptativa.sql` — schema original de missões e logs;
 - `0011_seguranca_integridade.sql` — grants, convites transacionais, banimentos, RLS contextual, colunas protegidas, votos, fuso, check-in e bucket;
 - `0012_missoes_confiaveis.sql` — catálogo/baseline no servidor, elegibilidade, limites semanais, contagens completas e transições idempotentes;
-- `0013_lembretes_confiaveis.sql` — fila com claim/retry, seleção por vencimento, destinos de push restritos e ajuste do cron existente.
+- `0013_lembretes_confiaveis.sql` — fila com claim/retry, seleção por vencimento, destinos de push restritos e ajuste do cron existente;
+- `0014_pagamentos_manuais.sql` — cobrança opcional por evento, PIX/dinheiro, conferência manual e histórico privado (veja [o guia](docs/pagamentos-manuais.md)).
 
 ### Lembretes
 
@@ -91,7 +92,7 @@ Para produção, configure um SMTP próprio no Supabase (Authentication → SMTP
 
 ## Diferencial — gamificação adaptativa
 
-O BORA 2.0 inclui um motor de missões semanais personalizadas. No produto, a escolha e a validação são feitas no banco (`oferecer_missao`, `responder_missao`, `concluir_missao`), sem confiar em recompensas ou baseline do navegador. O motor de referência TypeScript calcula um índice de engajamento a partir de contagens já existentes, classifica o membro em iniciante, participante, organizador ou embaixador, ajusta a dificuldade conforme o desempenho recente e escolhe a missão com ε-greedy e probabilidade bayesiana de sucesso. A interface explica a escolha e permite trocar até duas vezes na semana. A RPC `concluir_missao()` confirma a meta e aplica transição idempotente; não há cobrança PIX nesta versão.
+O BORA 2.0 inclui um motor de missões semanais personalizadas. No produto, a escolha e a validação são feitas no banco (`oferecer_missao`, `responder_missao`, `concluir_missao`), sem confiar em recompensas ou baseline do navegador. O motor de referência TypeScript calcula um índice de engajamento a partir de contagens já existentes, classifica o membro em iniciante, participante, organizador ou embaixador, ajusta a dificuldade conforme o desempenho recente e escolhe a missão com ε-greedy e probabilidade bayesiana de sucesso. A interface explica a escolha e permite trocar até duas vezes na semana. A RPC `concluir_missao()` confirma a meta e aplica transição idempotente; a nova cobrança opcional PIX/dinheiro é manual, independente das missões e do check-in (veja `docs/pagamentos-manuais.md`).
 
 - Artigo: `docs/artigo-gamificacao-adaptativa.md`
 - Resultados: `docs/resultados-gamificacao.json`
@@ -114,3 +115,9 @@ docs/                 artigo acadêmico e resultados do experimento
 ```
 
 O projeto PHP original continua no repositório `RafaelYajima/BORA`, intacto.
+
+## Pagamento opcional dos eventos
+
+Ao criar/editar um evento, marque **Cobrar participação neste evento**, informe o valor e selecione **PIX**, **dinheiro** ou ambos. PIX gera QR e Copia e Cola a partir dos dados do recebedor. No evento, abra **Pagamento do evento**: o participante informa o pagamento realizado; criador do evento ou admin ativo confere o recebimento manualmente. Não há gateway, verificação bancária, cartão ou estorno automático.
+
+**Depende da migração `0014` antes de publicar este frontend**, inclusive para salvar eventos gratuitos. Alterações de valor/destinatário e exclusões são bloqueadas após registros financeiros. Procedimento, limites e roteiro de testes: [docs/pagamentos-manuais.md](docs/pagamentos-manuais.md).

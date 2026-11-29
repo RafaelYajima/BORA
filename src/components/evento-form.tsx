@@ -28,7 +28,9 @@ import {
 } from "@/lib/geocodificacao";
 import { hojeISO, inicioEvento } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
-import type { Evento, Grupo } from "@/lib/types";
+import { gerarPixCopiaCola, lerCentavos, textoPix } from "@/lib/pagamentos";
+import { PagamentoCampos } from "@/components/pagamento-campos";
+import type { Evento, Grupo, EventoPagamentoConfig } from "@/lib/types";
 
 function chaveDe(termo: string, estado: string, cidade: string, bairro: string) {
   return [termo.trim(), estado, cidade.trim(), bairro.trim()].join("|");
@@ -47,11 +49,20 @@ function chaveLocalizacao(
 export function EventoForm({
   grupo,
   evento,
+  pagamento,
 }: {
   grupo: Grupo;
   evento?: Evento;
+  pagamento?: EventoPagamentoConfig | null;
 }) {
   const router = useRouter();
+  const [cobrar, setCobrar] = useState(!!pagamento);
+  const [valor, setValor] = useState(pagamento ? (pagamento.valor_centavos / 100).toFixed(2).replace(".", ",") : "");
+  const [pix, setPix] = useState(pagamento?.aceita_pix ?? true);
+  const [dinheiro, setDinheiro] = useState(pagamento?.aceita_dinheiro ?? false);
+  const [chave, setChave] = useState(pagamento?.pix_chave ?? "");
+  const [recebedor, setRecebedor] = useState(pagamento?.pix_nome ?? "");
+  const [cidadePix, setCidadePix] = useState(pagamento?.pix_cidade ?? "");
   const [minData] = useState(() => hojeISO());
   const [nome, setNome] = useState(evento?.nome ?? "");
   const [descricao, setDescricao] = useState(evento?.descricao ?? "");
@@ -310,6 +321,20 @@ export function EventoForm({
         return;
       }
     }
+    let config: Omit<EventoPagamentoConfig, "evento_id" | "versao"> | null = null;
+    if (cobrar) {
+      const centavos = lerCentavos(valor);
+      if (!centavos || (!pix && !dinheiro)) {
+        setErro("Informe um valor de R$ 0,01 a R$ 999.999,99 e pelo menos uma forma de pagamento.");
+        return;
+      }
+      config = { valor_centavos: centavos, aceita_pix: pix, aceita_dinheiro: dinheiro,
+        pix_chave: pix ? chave.trim() : null, pix_nome: pix ? textoPix(recebedor) : null, pix_cidade: pix ? textoPix(cidadePix) : null };
+      if (pix) {
+        try { gerarPixCopiaCola(config); }
+        catch (e) { setErro(e instanceof Error ? e.message : "Dados PIX inválidos."); return; }
+      }
+    }
     setSalvando(true);
     const dados = {
       nome: nome.trim(),
@@ -321,22 +346,18 @@ export function EventoForm({
       longitude,
       publico,
     };
-    const supabase = createClient();
-    const { data: sessao } = await supabase.auth.getUser();
-    if (!sessao.user) {
-      setErro("Sua sessão expirou. Entre novamente.");
-      setSalvando(false);
+    try {
+      const { data: salvo, error } = await createClient().rpc("salvar_evento_com_pagamento", {
+        p_evento: evento?.id ?? null, p_grupo: grupo.id, p_dados: dados, p_pagamento: config,
+      });
+      if (error || !salvo) {
+        setErro(error?.message ?? "Não foi possível salvar o evento.");
+        return;
+      }
+    } catch {
+      setErro("Não foi possível salvar. Verifique a conexão e tente novamente.");
       return;
-    }
-    const resultado = evento
-      ? await supabase.from("eventos").update(dados).eq("id", evento.id).select().single()
-      : await supabase.from("eventos").insert({ ...dados, grupo_id: grupo.id, criador_id: sessao.user.id }).select().single();
-
-    setSalvando(false);
-    if (resultado.error || !resultado.data) {
-      setErro(resultado.error?.message ?? "Não foi possível salvar o evento.");
-      return;
-    }
+    } finally { setSalvando(false); }
     router.push(`/grupos/${grupo.id}`);
   }
 
@@ -542,6 +563,10 @@ export function EventoForm({
             <span className="block text-xs text-muted">Só aparece para outras pessoas se o grupo também estiver marcado como público e o evento tiver um ponto no mapa.</span>
           </span>
         </label>
+        <PagamentoCampos cobrar={cobrar} onCobrar={setCobrar} valor={valor} onValor={setValor}
+          pix={pix} onPix={setPix} dinheiro={dinheiro} onDinheiro={setDinheiro}
+          chave={chave} onChave={setChave} recebedor={recebedor} onRecebedor={setRecebedor}
+          cidade={cidadePix} onCidade={setCidadePix} />
         {erro && <Erro mensagem={erro} />}
         <div className="flex justify-end gap-2 border-t border-line pt-5">
           <button type="button" onClick={() => router.back()} className="btn-secondary">Cancelar</button>

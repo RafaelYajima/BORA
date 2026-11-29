@@ -307,6 +307,153 @@ async function main() {
     await db.exec(`update public.evento_itens set usuario_id='${membro}' where id='${uid(80)}'`);
     await falha(`update public.evento_itens set evento_id='${uid(99)}' where id='${uid(80)}'`,/permission denied/);
   });
+  const pagamento = {valor_centavos:2500,aceita_pix:true,aceita_dinheiro:true,pix_chave:"recebedor@example.test",pix_nome:"BORA TESTE",pix_cidade:"ARACATUBA"};
+  const salvarPagamento = (config: unknown = pagamento, titulo?: string) => `select public.salvar_evento_com_pagamento('${evento}','${grupo}',
+    (select to_jsonb(e) ${titulo ? `|| jsonb_build_object('nome','${titulo}')` : ""} from public.eventos e where id='${evento}'),'${JSON.stringify(config)}'::jsonb)`;
+  async function configurar(config: unknown = pagamento) { await como(admin); await db.exec(salvarPagamento(config)); }
+  async function informar(forma="pix") {
+    await como(membro);
+    return (await db.query<{id:string}>(`select public.informar_pagamento_evento('${evento}','${forma}',(select versao from public.evento_pagamento_config where evento_id='${evento}')) as id`)).rows[0].id;
+  }
+  await caso("pagamento é opcional, salvar evento e configuração é atômico", async () => {
+    await configurar(null);
+    assert.equal((await db.query("select * from public.evento_pagamento_config")).rows.length,0);
+    await falha(salvarPagamento({...pagamento,valor_centavos:0},"Não persistir"),/check constraint/);
+    assert.equal((await db.query<{nome:string}>(`select nome from public.eventos where id='${evento}'`)).rows[0].nome,"Encontro");
+    const dados=JSON.stringify({nome:"Novo inválido",data_evento:"2099-01-02",hora_evento:"18:00"});
+    await falha(`select public.salvar_evento_com_pagamento(null,'${grupo}','${dados}','{"valor_centavos":0,"aceita_pix":false,"aceita_dinheiro":true}')`,/check constraint/);
+    assert.equal((await db.query("select id from public.eventos where nome='Novo inválido'")).rows.length,0);
+  });
+  await caso("somente organizador/admin ativo configura, membro pode criar seu evento pago", async () => {
+    await como(externo);
+    await falha(salvarPagamento(),/Sem acesso/);
+    await como(membro);
+    await falha(salvarPagamento(),/Sem permissão/);
+    const r=await db.query<{id:string}>(`select public.salvar_evento_com_pagamento(null,'${grupo}',
+      '{"nome":"Pago novo","data_evento":"2099-01-02","hora_evento":"18:00","criador_id":"${externo}"}',
+      '${JSON.stringify(pagamento)}') as id`);
+    const e=await db.query<{criador_id:string}>(`select criador_id from public.eventos where id='${r.rows[0].id}'`);
+    assert.equal(e.rows[0].criador_id,membro);
+  });
+  await caso("validar valor, formas e destinatário PIX no servidor", async () => {
+    await como(admin);
+    for (const config of [{...pagamento,valor_centavos:-1},{...pagamento,valor_centavos:100000000},
+      {...pagamento,aceita_pix:false,aceita_dinheiro:false},{...pagamento,pix_chave:"https://invalido.test"},
+      {...pagamento,pix_chave:null},{...pagamento,pix_nome:""},{...pagamento,pix_cidade:"<script>"}]) {
+      await falha(salvarPagamento(config),/constraint/);
+    }
+    await db.exec(salvarPagamento({...pagamento,aceita_pix:false}));
+    const r=await db.query<{pix_chave:null}>("select pix_chave from public.evento_pagamento_config");
+    assert.equal(r.rows[0].pix_chave,null);
+  });
+  await caso("chave PIX privada mesmo se evento/grupo são públicos; banido sem acesso", async () => {
+    await configurar();
+    await db.exec(`update public.grupos set publico=true where id='${grupo}'; update public.eventos set publico=true where id='${evento}'`);
+    for (const user of [externo,banido]) {
+      await como(user);
+      assert.equal((await db.query("select * from public.evento_pagamento_config")).rows.length,0);
+      await falha(`select public.informar_pagamento_evento('${evento}','pix',(select versao from public.evento_pagamento_config where evento_id='${evento}'))`,/Sem acesso/);
+    }
+  });
+  await caso("declaração usa valor do servidor e é idempotente, sem confirmar recebimento", async () => {
+    await configurar();
+    const id=await informar();
+    assert.equal(await informar(),id);
+    const r=await db.query<{valor_centavos:number;status:string}>(`select * from public.evento_pagamentos where id='${id}'`);
+    assert.equal(r.rows[0].valor_centavos,2500); assert.equal(r.rows[0].status,"informado");
+    assert.equal((await db.query("select * from public.evento_pagamento_historico")).rows.length,1);
+    await falha(`select public.informar_pagamento_evento('${evento}','dinheiro',(select versao from public.evento_pagamento_config where evento_id='${evento}'))`,/outra forma/);
+    await falha(`select public.revisar_pagamento_evento('${id}',true,(select versao from public.evento_pagamentos where id='${id}'))`,/Somente o organizador/);
+    await falha(`update public.evento_pagamentos set status='confirmado' where id='${id}'`,/permission denied/);
+  });
+  await caso("dinheiro também exige conferência; formas desabilitadas são rejeitadas", async () => {
+    await configurar({...pagamento,aceita_pix:false});
+    await como(membro);
+    await falha(`select public.informar_pagamento_evento('${evento}','pix',(select versao from public.evento_pagamento_config where evento_id='${evento}'))`,/indisponível/);
+    await falha(`select public.informar_pagamento_evento('${evento}',null,(select versao from public.evento_pagamento_config where evento_id='${evento}'))`,/indisponível/);
+    const id=await informar("dinheiro");
+    await como(admin);
+    await db.exec(`select public.revisar_pagamento_evento('${id}',true,(select versao from public.evento_pagamentos where id='${id}')); select public.revisar_pagamento_evento('${id}',true,(select versao from public.evento_pagamentos where id='${id}'))`);
+    const r=await db.query<{status:string;revisado_por:string}>(`select * from public.evento_pagamentos where id='${id}'`);
+    assert.equal(r.rows[0].status,"confirmado");assert.equal(r.rows[0].revisado_por,admin);
+    assert.equal((await db.query("select * from public.evento_pagamento_historico")).rows.length,2);
+    assert.equal((await db.query("select * from public.evento_checkins")).rows.length,0);
+  });
+  await caso("valor/formas/chave ficam imutáveis após declaração e alterações no evento são revertidas", async () => {
+    await configurar(); await informar(); await como(admin);
+    await falha(salvarPagamento({...pagamento,valor_centavos:3500},"Não persistir"),/Já há registros/);
+    await falha(salvarPagamento({...pagamento,pix_chave:"outro@example.test"}),/Já há registros/);
+    await falha(salvarPagamento(null),/Já há registros/);
+    assert.equal((await db.query<{nome:string}>(`select nome from public.eventos where id='${evento}'`)).rows[0].nome,"Encontro");
+    await db.exec(salvarPagamento(pagamento,"Nome atualizado"));
+    await falha(`delete from public.eventos where id='${evento}'`,/histórico financeiro/);
+    await falha(`delete from public.grupos where id='${grupo}'`,/histórico financeiro/);
+  });
+  await caso("titular e organizador leem registro/histórico, outro membro não", async () => {
+    await configurar(); await informar();
+    await como(admin);
+    await db.exec(`select public.entrar_grupo_por_codigo('TESTE1')`);
+    await db.exec(`reset role; insert into public.grupo_membros(grupo_id,usuario_id) values('${grupo}','${externo}')`);
+    await como(externo);
+    assert.equal((await db.query("select * from public.evento_pagamentos")).rows.length,0);
+    assert.equal((await db.query("select * from public.evento_pagamento_historico")).rows.length,0);
+    await como(membro);
+    assert.equal((await db.query("select * from public.evento_pagamento_historico")).rows.length,1);
+  });
+  await caso("recusa/correção exige motivo e preserva histórico ao reenviar", async () => {
+    await configurar(); const id=await informar(); await como(admin);
+    await db.exec(`select public.revisar_pagamento_evento('${id}',true,(select versao from public.evento_pagamentos where id='${id}'))`);
+    await falha(`select public.revisar_pagamento_evento('${id}',false,(select versao from public.evento_pagamentos where id='${id}'))`,/motivo/);
+    await falha(`select public.revisar_pagamento_evento('${id}',null,(select versao from public.evento_pagamentos where id='${id}'))`,/decisão/);
+    await db.exec(`select public.revisar_pagamento_evento('${id}',false,(select versao from public.evento_pagamentos where id='${id}'),'Valor não localizado')`);
+    assert.equal(await informar("dinheiro"),id);
+    const r=await db.query<{status:string}>("select status from public.evento_pagamento_historico order by id");
+    assert.deepEqual(r.rows.map(x=>x.status),["informado","confirmado","recusado","informado"]);
+  });
+  await caso("organizador banido perde revisão e titular banido não é confirmado", async () => {
+    await configurar(); const id=await informar();
+    await db.exec(`reset role; update public.grupo_membros set is_admin=true where grupo_id='${grupo}' and usuario_id='${membro}';
+      update public.grupo_membros set status='banido' where grupo_id='${grupo}' and usuario_id='${admin}'`);
+    await como(admin);
+    await falha(`select public.revisar_pagamento_evento('${id}',true,(select versao from public.evento_pagamentos where id='${id}'))`,/Somente/);
+    await db.exec(`reset role; update public.grupo_membros set status='ativo' where grupo_id='${grupo}' and usuario_id='${admin}';
+      update public.grupo_membros set status='banido' where grupo_id='${grupo}' and usuario_id='${membro}'`);
+    await como(admin);
+    await falha(`select public.revisar_pagamento_evento('${id}',true,(select versao from public.evento_pagamentos where id='${id}'))`,/Participante não está ativo/);
+  });
+  await caso("não há writes diretos nem RPC de pagamento anônima", async () => {
+    await configurar();
+    await como(membro);
+    await falha(`insert into public.evento_pagamentos(evento_id,usuario_id,valor_centavos,forma,status) values('${evento}','${membro}',1,'pix','confirmado')`,/permission denied/);
+    await falha(`delete from public.evento_pagamento_config where evento_id='${evento}'`,/permission denied/);
+    await falha(`insert into public.evento_pagamento_historico(pagamento_id,status,forma) values('${uid(99)}','confirmado','pix')`,/permission denied/);
+    await como(null,"anon");
+    await falha(`select public.informar_pagamento_evento('${evento}','pix',(select versao from public.evento_pagamento_config where evento_id='${evento}'))`,/permission denied/);
+    await falha(salvarPagamento(),/permission denied/);
+  });
+  await caso("pagamentos continuam acessíveis após início sem liberar edição de evento passado", async () => {
+    await configurar();
+    await db.exec(`reset role; alter table public.eventos disable trigger evento_data_futura;
+      update public.eventos set data_evento=current_date-1 where id='${evento}';
+      alter table public.eventos enable trigger evento_data_futura`);
+    const id=await informar(); await como(admin);
+    await db.exec(`select public.revisar_pagamento_evento('${id}',true,(select versao from public.evento_pagamentos where id='${id}'))`);
+    await falha(salvarPagamento(),/encerrados/);
+  });
+  await caso("configuração antiga e conferência desatualizada não aceitam mutação silenciosa", async () => {
+    await configurar();
+    const anterior=(await db.query<{versao:string}>("select versao from public.evento_pagamento_config")).rows[0].versao;
+    await db.exec(salvarPagamento({...pagamento,valor_centavos:3000}));
+    await como(membro);
+    await falha(`select public.informar_pagamento_evento('${evento}','pix','${anterior}')`,/dados de pagamento mudaram/);
+    const id=await informar();
+    const versao=(await db.query<{versao:string}>("select versao from public.evento_pagamentos")).rows[0].versao;
+    await como(admin);
+    await db.exec(`select public.revisar_pagamento_evento('${id}',false,'${versao}','Conferir novamente')`);
+    await informar("dinheiro");
+    await como(admin);
+    await falha(`select public.revisar_pagamento_evento('${id}',true,'${versao}')`,/registro mudou/);
+  });
   console.log(`\n${total} cenários de banco passaram. Nenhum banco remoto foi acessado.`);
 }
 main().catch((e) => { console.error(e); process.exitCode=1; }).finally(() => db.close());
