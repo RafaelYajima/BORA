@@ -7,6 +7,7 @@ import { useAuth } from "@/components/auth-provider";
 import { EventoForm } from "@/components/evento-form";
 import { EmptyState, Spinner } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
+import { eventoEncerrado } from "@/lib/format";
 import type { Evento, Grupo } from "@/lib/types";
 
 export default function EditarEventoPage() {
@@ -23,19 +24,19 @@ export default function EditarEventoPage() {
       const [{ data: grupo }, { data: evento }, { data: vinculo }] = await Promise.all([
         supabase.from("grupos").select("*").eq("id", id).maybeSingle(),
         supabase.from("eventos").select("*").eq("id", eventoId).eq("grupo_id", id).maybeSingle(),
-        supabase.from("grupo_membros").select("is_admin").eq("grupo_id", id).eq("usuario_id", userId).maybeSingle(),
+        supabase.from("grupo_membros").select("is_admin, status").eq("grupo_id", id).eq("usuario_id", userId).maybeSingle(),
       ]);
       if (!grupo || !evento) {
         router.replace(`/grupos/${id}`);
         return;
       }
       if (!ativo) return;
-      if (evento.data_evento < new Date().toISOString().slice(0, 10)) {
+      if (eventoEncerrado(evento)) {
         setMotivo("encerrado");
         setDados(null);
         return;
       }
-      if (!(vinculo?.is_admin || evento.criador_id === userId)) {
+      if (!(vinculo?.status === "ativo" && (vinculo.is_admin || evento.criador_id === userId))) {
         setMotivo("acesso");
         setDados(null);
         return;

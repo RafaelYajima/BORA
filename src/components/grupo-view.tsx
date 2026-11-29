@@ -10,12 +10,13 @@ import { ListaEventos } from "@/components/eventos-lista";
 import { MissaoAdaptativa } from "@/components/missao-adaptativa";
 import { RankingGrupo } from "@/components/ranking-grupo";
 import { Avatar, Erro, PageHeader } from "@/components/ui";
+import { eventoEncerrado } from "@/lib/format";
 import { gerarCodigoGrupo } from "@/lib/codigo";
 import type { SinaisEngajamento } from "@/lib/gamificacao-adaptativa";
-import { calcularPontuacao } from "@/lib/pontuacao";
+import { rankingPorResumo, type ResumoEngajamento } from "@/lib/pontuacao";
 import { compartilharOuCopiar, copiarTexto, linkWhatsapp, textoConviteGrupo } from "@/lib/convites";
 import { createClient } from "@/lib/supabase/client";
-import type { EventoComGrupo, Grupo, MembroComPerfil, Mensagem, MissaoAdaptativa as TipoMissaoAdaptativa, Profile } from "@/lib/types";
+import type { EventoComGrupo, Grupo, MembroComPerfil, Mensagem, Profile } from "@/lib/types";
 
 export function GrupoView({
   grupo,
@@ -24,7 +25,7 @@ export function GrupoView({
   eventos,
   mensagens,
   perfis: perfisIniciais,
-  missoes,
+  resumo,
   usuarioId,
   onRecarregar,
 }: {
@@ -34,7 +35,7 @@ export function GrupoView({
   eventos: EventoComGrupo[];
   mensagens: Mensagem[];
   perfis: Record<string, Profile>;
-  missoes: TipoMissaoAdaptativa[];
+  resumo: ResumoEngajamento[];
   usuarioId: string;
   onRecarregar: () => void;
 }) {
@@ -45,13 +46,12 @@ export function GrupoView({
   const [copiado, setCopiado] = useState(false);
   const [avisoConvite, setAvisoConvite] = useState("");
   const [erro, setErro] = useState("");
-  const [membros, setMembros] = useState(membrosIniciais);
+  const membros = membrosIniciais;
   const perfis = perfisIniciais;
   const [aba, setAba] = useState<"proximos" | "historico">("proximos");
 
-  const hoje = new Date().toISOString().slice(0, 10);
-  const proximos = eventos.filter((e) => e.data_evento >= hoje);
-  const historico = eventos.filter((e) => e.data_evento < hoje);
+  const proximos = eventos.filter((e) => !eventoEncerrado(e));
+  const historico = eventos.filter((e) => eventoEncerrado(e));
 
   async function alterarMembro(membroId: string, patch: { is_admin?: boolean; status?: "ativo" | "banido" }) {
     const { error } = await createClient().from("grupo_membros").update(patch).eq("id", membroId);
@@ -59,9 +59,7 @@ export function GrupoView({
       setErro(error.message);
       return;
     }
-    setMembros((lista) =>
-      lista.map((m) => (m.id === membroId ? { ...m, ...patch } : m)),
-    );
+    onRecarregar();
   }
 
   async function removerMembro(membroId: string, mensagem: string) {
@@ -69,7 +67,7 @@ export function GrupoView({
     const { error } = await createClient().from("grupo_membros").delete().eq("id", membroId);
     if (error) setErro(error.message);
     else {
-      setMembros((lista) => lista.filter((m) => m.id !== membroId));
+      onRecarregar();
     }
   }
 
@@ -130,16 +128,7 @@ export function GrupoView({
 
   const ativos = membros.filter((m) => m.status === "ativo");
   const banidos = membros.filter((m) => m.status === "banido");
-  const bonusMissoes = useMemo(() => missoes.reduce<Record<string, number>>((total, missao) => {
-    if (missao.status === "concluida") {
-      total[missao.usuario_id] = (total[missao.usuario_id] ?? 0) + missao.recompensa;
-    }
-    return total;
-  }, {}), [missoes]);
-  const ranking = useMemo(
-    () => calcularPontuacao(ativos, eventos, mensagens, bonusMissoes),
-    [ativos, eventos, mensagens, bonusMissoes],
-  );
+  const ranking = useMemo(() => rankingPorResumo(resumo.filter((r) => ativos.some((m) => m.usuario_id === r.usuario_id))), [resumo, ativos]);
   const meuRegistro = ranking.find((item) => item.usuarioId === usuarioId);
   const minhaEntrada = membros.find((m) => m.usuario_id === usuarioId);
   const sinais = useMemo<SinaisEngajamento>(() => ({
@@ -221,6 +210,7 @@ export function GrupoView({
               usuarioId={usuarioId}
               podeGerenciar={admin}
               historico={aba === "historico"}
+              onAtualizar={onRecarregar}
               mensagemVazia={aba === "proximos" ? "Nenhum evento próximo. Que tal agendar um?" : "Nenhum evento antigo por aqui."}
             />
           </section>
@@ -234,15 +224,14 @@ export function GrupoView({
             perfis={perfis}
             mensagens={mensagens}
             podeEnviar={admin || !grupo.chat_restrito}
+            onAtualizar={onRecarregar}
           />
         </div>
 
         <aside className="space-y-4">
           <MissaoAdaptativa
             grupoId={grupo.id}
-            usuarioId={usuarioId}
             sinais={sinais}
-            missoes={missoes}
             onRecarregar={onRecarregar}
           />
 

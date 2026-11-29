@@ -25,6 +25,7 @@ export async function ativarPush(usuarioId: string) {
   if (error || !data?.valor) throw new Error(error?.message ?? "Chave de push indisponível.");
 
   const registro = await navigator.serviceWorker.register("/sw.js");
+  await navigator.serviceWorker.ready;
   let assinatura = await registro.pushManager.getSubscription();
   if (!assinatura) {
     assinatura = await registro.pushManager.subscribe({
@@ -42,5 +43,20 @@ export async function ativarPush(usuarioId: string) {
     },
     { onConflict: "endpoint" },
   );
-  if (erroSalvar) throw erroSalvar;
+  if (erroSalvar) {
+    await assinatura.unsubscribe(); // não deixar endpoint preso a outra conta no dispositivo
+    throw new Error("Não foi possível vincular este dispositivo. Tente ativar o push novamente.");
+  }
+}
+
+
+/** Limpa o dispositivo enquanto a sessão ainda autoriza remover sua inscrição. */
+export async function desativarPushDispositivo() {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  const registro = await navigator.serviceWorker.getRegistration("/sw.js");
+  const assinatura = await registro?.pushManager.getSubscription();
+  if (!assinatura) return;
+  try {
+    await createClient().from("push_subscriptions").delete().eq("endpoint", assinatura.endpoint);
+  } finally { await assinatura.unsubscribe(); }
 }

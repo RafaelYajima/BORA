@@ -8,7 +8,12 @@
     "start": "next start",
     "lint": "eslint",
     "gamificacao:testar": "tsx scripts/testar-gamificacao.ts",
-    "gamificacao:avaliar": "tsx scripts/avaliar-gamificacao.ts"
+    "gamificacao:avaliar": "tsx scripts/avaliar-gamificacao.ts",
+    "typecheck": "tsc --noEmit",
+    "test:regressoes": "tsx scripts/testar-regressoes.tsx",
+    "test:banco": "tsx scripts/testar-banco.ts",
+    "test": "npm run gamificacao:testar && npm run test:regressoes && npm run test:banco",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -22,12 +27,15 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "jsdom": "^31.0.1",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^5"

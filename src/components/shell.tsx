@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { CalendarDays, Compass, Home, LogOut, Moon, Plus, Sun, Users, UserRound } from "lucide-react";
+import { desativarPushDispositivo } from "@/lib/push";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar, Logo } from "@/components/ui";
 
@@ -33,6 +34,7 @@ export function Shell({ usuario, children }: { usuario: Usuario; children: React
 
   async function sair() {
     const supabase = createClient();
+    await desativarPushDispositivo().catch(() => {});
     await supabase.auth.signOut();
     router.replace("/login");
   }
@@ -50,6 +52,7 @@ export function Shell({ usuario, children }: { usuario: Usuario; children: React
                 <Link
                   key={href}
                   href={href}
+                  aria-current={ativo(href) ? "page" : undefined}
                   className={`inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition ${
                     ativo(href) ? "bg-primary/10 text-primary" : "text-muted hover:bg-soft hover:text-ink"
                   }`}
@@ -73,13 +76,13 @@ export function Shell({ usuario, children }: { usuario: Usuario; children: React
               <Moon size={19} className="dark:hidden" /><Sun size={19} className="hidden dark:block" />
             </button>
             <div className="relative">
-              <button onClick={() => setMenu(!menu)} aria-label="Abrir menu do perfil" className="flex items-center gap-2 rounded-full p-0.5 transition hover:ring-2 hover:ring-primary/40">
+              <button onClick={() => setMenu(!menu)} aria-label="Abrir menu do perfil" aria-expanded={menu} aria-controls="menu-perfil" className="flex items-center gap-2 rounded-full p-0.5 transition hover:ring-2 hover:ring-primary/40">
                 <Avatar nome={usuario.nome} foto={usuario.foto} tamanho={36} />
               </button>
               {menu && (
                 <>
                   <button className="fixed inset-0 z-10 cursor-default" aria-label="Fechar menu" onClick={() => setMenu(false)} />
-                  <div className="card absolute right-0 top-12 z-20 w-60 animate-in p-2 shadow-xl">
+                  <div id="menu-perfil" onKeyDown={(e) => { if (e.key === "Escape") setMenu(false); }} className="card absolute right-0 top-12 z-20 w-60 animate-in p-2 shadow-xl">
                     <div className="border-b border-line px-3 py-2">
                       <p className="truncate text-sm font-bold text-ink">{usuario.nome}</p>
                       <p className="text-xs text-muted">{usuario.tag} · {usuario.email}</p>
@@ -109,6 +112,7 @@ export function Shell({ usuario, children }: { usuario: Usuario; children: React
             <Link
               key={href}
               href={href}
+              aria-current={ativo(href) ? "page" : undefined}
               className={`flex flex-1 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold transition ${
                 ativo(href) ? "text-primary" : "text-muted"
               }`}

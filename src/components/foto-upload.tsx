@@ -32,7 +32,7 @@ export function FotoUpload({
   async function enviar(e: React.ChangeEvent<HTMLInputElement>) {
     const arquivo = e.target.files?.[0];
     if (!arquivo) return;
-    if (!arquivo.type.startsWith("image/")) return setErro("Escolha um arquivo de imagem.");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(arquivo.type)) return setErro("Escolha uma imagem JPEG, PNG ou WebP.");
     if (arquivo.size > 5 * 1024 * 1024) return setErro("A imagem deve ter no máximo 5 MB.");
     setErro("");
     setEnviando(true);
@@ -55,7 +55,10 @@ export function FotoUpload({
       .update({ foto: publicUrl.publicUrl })
       .eq("id", usuarioId);
     setEnviando(false);
-    if (erroPerfil) return setErro(erroPerfil.message);
+    if (erroPerfil) {
+      await supabase.storage.from("avatars").remove([caminho]);
+      return setErro(erroPerfil.message);
+    }
     const anterior = caminhoDoAvatar(fotoAtual);
     if (anterior && anterior !== caminho) {
       await supabase.storage.from("avatars").remove([anterior]);
@@ -86,7 +89,7 @@ export function FotoUpload({
           <Camera size={16} />
         </span>
       </button>
-      <input ref={input} type="file" accept="image/*" hidden onChange={enviar} />
+      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={enviar} />
       <button onClick={() => input.current?.click()} disabled={enviando} className="mt-3 text-sm font-semibold text-primary hover:underline">
         {enviando ? "Enviando..." : "Trocar foto"}
       </button>

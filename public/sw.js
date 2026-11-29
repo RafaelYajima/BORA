@@ -10,7 +10,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(titulo, {
       body: corpo,
-      tag: "bora-lembrete",
+      tag: dados.tag || "bora-lembrete",
       data: { url: dados.url || "/dashboard" },
     }),
   );
@@ -18,10 +18,12 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const destino = event.notification.data?.url || "/dashboard";
+  const valor = event.notification.data?.url;
+  const url = new URL(typeof valor === "string" ? valor : "/dashboard", self.location.origin);
+  const destino = url.origin === self.location.origin ? url.href : `${self.location.origin}/dashboard`;
   event.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then((janelas) => {
-      const existente = janelas.find((janela) => janela.url.endsWith(destino) && "focus" in janela);
+      const existente = janelas.find((janela) => janela.url === destino && "focus" in janela);
       if (existente) return existente.focus();
       return clients.openWindow(destino);
     }),

@@ -10,7 +10,7 @@ import { EventoItens } from "@/components/evento-itens";
 import { LembreteEvento } from "@/components/lembrete-evento";
 import { MapaModal } from "@/components/mapa";
 import { EmptyState, Erro } from "@/components/ui";
-import { formatarData, formatarHora } from "@/lib/format";
+import { formatarData, formatarHora, eventoEncerrado } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import type { EventoComGrupo, Presenca } from "@/lib/types";
 
@@ -22,6 +22,7 @@ export function ListaEventos({
   mostrarGrupo = false,
   podeGerenciar = false,
   historico = false,
+  onAtualizar,
   mensagemVazia = "Nenhum evento por aqui ainda.",
 }: {
   eventos: EventoComGrupo[];
@@ -30,8 +31,14 @@ export function ListaEventos({
   podeGerenciar?: boolean;
   historico?: boolean;
   mensagemVazia?: string;
+  onAtualizar?: () => void;
 }) {
-  const [itens, setItens] = useState(eventos);
+  // Overlays locais sobre as props atuais: trocar abas nunca conserva a lista antiga.
+  const [respostas, setRespostas] = useState<Record<string, Presenca>>({});
+  const [excluidos, setExcluidos] = useState<string[]>([]);
+  const itens = eventos.filter((e) => !excluidos.includes(e.id)).map((e) => respostas[e.id]
+    ? { ...e, presencas: [...(e.presencas ?? []).filter((p) => p.usuario_id !== usuarioId), respostas[e.id]] }
+    : e);
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState<string | null>(null);
   const [mapa, setMapa] = useState<EventoComGrupo | null>(null);
@@ -44,7 +51,7 @@ export function ListaEventos({
     const { data, error } = anterior
       ? await supabase
           .from("presencas")
-          .update({ status, respondido_em: new Date().toISOString() })
+          .update({ status })
           .eq("id", anterior.id)
           .select()
           .single()
@@ -60,19 +67,8 @@ export function ListaEventos({
       return;
     }
     const resposta = data as Presenca;
-    setItens((lista) =>
-      lista.map((item) =>
-        item.id === evento.id
-          ? {
-              ...item,
-              presencas: [
-                ...(item.presencas ?? []).filter((p) => p.usuario_id !== usuarioId),
-                resposta,
-              ],
-            }
-          : item,
-      ),
-    );
+    setRespostas((atuais) => ({ ...atuais, [evento.id]: resposta }));
+    onAtualizar?.();
   }
 
   async function excluir(id: string) {
@@ -82,7 +78,8 @@ export function ListaEventos({
       setErro(error.message);
       return;
     }
-    setItens((lista) => lista.filter((item) => item.id !== id));
+    setExcluidos((atuais) => [...atuais, id]);
+    onAtualizar?.();
   }
 
   if (!itens.length) return <EmptyState titulo={mensagemVazia} icone={<CalendarClock size={26} />} />;
@@ -99,7 +96,7 @@ export function ListaEventos({
         const organizador = podeGerenciar || evento.criador_id === usuarioId;
 
         // Eventos encerrados são apenas histórico: sem ações ou interações.
-        if (historico) {
+        if (historico || eventoEncerrado(evento)) {
           return (
             <article key={evento.id} className="card animate-in p-4 sm:p-5">
               <div className="flex gap-4">
@@ -149,7 +146,7 @@ export function ListaEventos({
                         <Users size={12} /> {evento.grupos.nome}
                       </Link>
                     )}
-                    {podeGerenciar && (
+                    {organizador && (
                       <>
                         <Link href={`/grupos/${evento.grupo_id}/eventos/${evento.id}/editar`} aria-label="Editar evento" className="rounded-lg p-1.5 text-muted hover:bg-soft hover:text-primary">
                           <Pencil size={15} />

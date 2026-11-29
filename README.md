@@ -10,7 +10,7 @@ Versão nova do sistema de grupos e eventos, migrada do PHP + MySQL para **Next.
 | Senhas bcrypt e tokens de recuperação próprios | Supabase Auth (recuperação de senha nativa) |
 | Fotos em `uploads/` | Supabase Storage (bucket público `avatars`) |
 | Chat via polling AJAX | Realtime do Supabase |
-| Sessão PHP | Sessão JWT do Supabase no navegador |
+| Sessão PHP | Sessão JWT do Supabase no navegador (cliente singleton) |
 | SQL sem permissões | Row Level Security (RLS) em todas as tabelas |
 | CSS próprio | Tailwind CSS + tema claro/escuro |
 
@@ -22,7 +22,7 @@ Versão nova do sistema de grupos e eventos, migrada do PHP + MySQL para **Next.
 - Confirmação de presença (vou / não vou) com contagem.
 - Cronograma com próximos eventos e histórico; eventos já realizados mostram apenas informações básicas (nome, data, local e resumo de confirmações), sem ações de presença, calendário ou convite.
 - Gamificação leve: pontos por criar evento, confirmar presença (bônus de antecedência) e participar do mural, com selos e ranking dentro de cada grupo.
-- **Diferencial acadêmico:** missões semanais adaptativas, com perfil de engajamento, dificuldade ajustada, escolha ε-greedy explicável, bônus validado no banco e avaliação offline reproduzível (ver `docs/artigo-gamificacao-adaptativa.md`).
+- **Diferencial acadêmico:** missões adaptativas geradas e validadas no banco, com perfil de engajamento, escolha ε-greedy explicável, elegibilidade, até três ofertas e uma conclusão por semana. O motor TypeScript mantém a avaliação offline de referência (ver `docs/artigo-gamificacao-adaptativa.md`).
 - Enquetes de encontro para votar em datas/horários, com prazo opcional, encerramento automático ou manual pelo criador/admin e opção de excluir a enquete.
 - Lista “Quem traz o quê” em cada evento, com sugestão de itens, autoria da sugestão e opção de assumir cada um.
 - Check-in de participantes pelo QR exibido pelo organizador, com token renovável, registro automático pela câmera ou código digitado e status visível para quem já fez check-in.
@@ -54,7 +54,9 @@ npm run dev
 
 Abra http://localhost:3000.
 
-Scripts: `npm run build`, `npm run lint`, `npx tsc --noEmit`, `npm run gamificacao:testar` e `npm run gamificacao:avaliar`.
+Validação completa: `npm run check` (lint, TypeScript, testes unitários, regressões React/JSDOM, integração SQL descartável e build). Requer Node.js 22. CI executa a mesma validação e verifica a Edge Function com Deno 2.
+
+> **Atualização de segurança (29/11/2026):** esta versão depende das migrações `0011`–`0013` e do novo deploy da função de lembretes. Leia **[o guia de implantação](docs/implantacao-correcoes.md)** antes de publicar. O código no GitHub não aplica alterações ao Supabase automaticamente; bancos existentes precisam reconciliar seu histórico antes de executar `db push`.
 
 ## Banco de dados
 
@@ -68,13 +70,16 @@ As migrações estão em `supabase/migrations/`:
 - `0007_lembretes.sql` — inscrições push, preferências por evento, controle de envios e RPCs usadas pela Edge Function.
 - `0008_refinamentos.sql` — prazo das enquetes com fechamento automático e autoria dos itens sugeridos no evento.
 - `0009_validar_evento.sql` — trigger que bloqueia criação/alteração de eventos para datas ou horários passados.
-- `0010_gamificacao_adaptativa.sql` — missões semanais, logs de interação, RLS e RPC `concluir_missao()` que valida a meta no banco.
+- `0010_gamificacao_adaptativa.sql` — schema original de missões e logs;
+- `0011_seguranca_integridade.sql` — grants, convites transacionais, banimentos, RLS contextual, colunas protegidas, votos, fuso, check-in e bucket;
+- `0012_missoes_confiaveis.sql` — catálogo/baseline no servidor, elegibilidade, limites semanais, contagens completas e transições idempotentes;
+- `0013_lembretes_confiaveis.sql` — fila com claim/retry, seleção por vencimento, destinos de push restritos e ajuste do cron existente.
 
 ### Lembretes
 
-A Edge Function `enviar-lembretes` roda a cada hora via `pg_cron` e envia notificações push/Web Push; para e-mail, configure os secrets `RESEND_API_KEY` e `EMAIL_FROM` no Supabase. O job `bora-lembretes` e os secrets `VAPID_*`/`CRON_SECRET` já estão criados no projeto. O job `bora-enquetes-expiradas` (a cada 10 minutos) encerra automaticamente as enquetes cujo prazo venceu. O job `bora-missoes-expiradas` (diário às 03:00) expira as missões adaptativas antigas.
+A Edge Function `enviar-lembretes`, após o deploy e a migração `0013`, roda a cada cinco minutos no job existente via `pg_cron` e envia notificações Web Push criptografadas com `web-push`; para e-mail, configure os secrets `RESEND_API_KEY` e `EMAIL_FROM` no Supabase. O ambiente anterior tinha o job `bora-lembretes` e os secrets `VAPID_*`/`CRON_SECRET`; confirme a configuração no projeto de destino. A migração não provisiona secrets nem cria um job ausente. O job `bora-enquetes-expiradas` (a cada 10 minutos) encerra automaticamente as enquetes cujo prazo venceu. O job `bora-missoes-expiradas` (diário às 03:00) expira as missões adaptativas antigas.
 
-Para aplicar em outro projeto Supabase, rode os arquivos em ordem no SQL Editor (ou via `supabase db push`).
+Para um projeto novo, aplique os arquivos em ordem. Para banco existente, não reaplique as migrações iniciais: siga o guia de implantação e reconciliação de histórico.
 
 O projeto atual foi criado com:
 - cadastro sem confirmação de e-mail (`mailer_autoconfirm = true`);
@@ -86,7 +91,7 @@ Para produção, configure um SMTP próprio no Supabase (Authentication → SMTP
 
 ## Diferencial — gamificação adaptativa
 
-O BORA 2.0 inclui um motor de missões semanais personalizadas. Ele calcula um índice de engajamento a partir de contagens já existentes, classifica o membro em iniciante, participante, organizador ou embaixador, ajusta a dificuldade conforme o desempenho recente e escolhe a missão com ε-greedy e probabilidade bayesiana de sucesso. A interface explica a escolha, permite recusar ou trocar o desafio e só concede os pontos depois que a RPC `concluir_missao()` confirma a meta no banco.
+O BORA 2.0 inclui um motor de missões semanais personalizadas. No produto, a escolha e a validação são feitas no banco (`oferecer_missao`, `responder_missao`, `concluir_missao`), sem confiar em recompensas ou baseline do navegador. O motor de referência TypeScript calcula um índice de engajamento a partir de contagens já existentes, classifica o membro em iniciante, participante, organizador ou embaixador, ajusta a dificuldade conforme o desempenho recente e escolhe a missão com ε-greedy e probabilidade bayesiana de sucesso. A interface explica a escolha e permite trocar até duas vezes na semana. A RPC `concluir_missao()` confirma a meta e aplica transição idempotente; não há cobrança PIX nesta versão.
 
 - Artigo: `docs/artigo-gamificacao-adaptativa.md`
 - Resultados: `docs/resultados-gamificacao.json`

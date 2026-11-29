@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { EventoItem } from "@/lib/types";
 
 const CAMPOS_SEM_PERFIL = "id, evento_id, usuario_id, sugerido_por, nome, quantidade, criado_em";
-const CAMPOS = `${CAMPOS_SEM_PERFIL}, profiles(id, nome, tag, foto)`;
+const CAMPOS = `${CAMPOS_SEM_PERFIL}, profiles!evento_itens_usuario_id_fkey(id, nome, tag, foto)`;
 
 export function EventoItens({
   eventoId,
@@ -131,8 +131,8 @@ export function EventoItens({
             })}
           </ul>
           <form onSubmit={adicionar} className="flex flex-wrap gap-2">
-            <input className="input min-w-0 flex-1 py-1.5 text-xs" placeholder="Ex: Carvão, refrigerante..." value={nome} onChange={(e) => setNome(e.target.value)} maxLength={80} />
-            <input className="input w-24 py-1.5 text-xs" placeholder="Qtd." value={quantidade} onChange={(e) => setQuantidade(e.target.value)} maxLength={20} />
+            <input className="input min-w-0 flex-1 py-1.5 text-xs" aria-label="Nome do item" placeholder="Ex: Carvão, refrigerante..." value={nome} onChange={(e) => setNome(e.target.value)} maxLength={80} />
+            <input className="input w-24 py-1.5 text-xs" aria-label="Quantidade do item" placeholder="Qtd." value={quantidade} onChange={(e) => setQuantidade(e.target.value)} maxLength={20} />
             <button type="submit" disabled={salvando || !nome.trim()} className="btn-secondary px-2.5 py-1.5 text-xs"><Plus size={14} /> Adicionar</button>
           </form>
           <p className="flex items-start gap-1 text-[11px] text-muted">

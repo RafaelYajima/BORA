@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { ArrowRight, LockKeyhole, Mail, UserRound } from "lucide-react";
 import { Erro } from "@/components/ui";
+import { destinoInterno } from "@/lib/navegacao";
 import { createClient } from "@/lib/supabase/client";
 
-export default function CadastroPage() {
+function CadastroForm() {
   const router = useRouter();
   const [nome, setNome] = useState("");
+  const destino = destinoInterno(useSearchParams().get("next"));
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [confirmacao, setConfirmacao] = useState("");
@@ -48,7 +50,7 @@ export default function CadastroPage() {
       setCarregando(false);
       return;
     }
-    router.replace("/dashboard");
+    router.replace(destino);
   }
 
   return (
@@ -94,8 +96,12 @@ export default function CadastroPage() {
       </form>
 
       <p className="mt-6 text-center text-sm text-muted">
-        Já tem conta? <Link href="/login" className="font-bold text-primary hover:underline">Faça login</Link>
+        Já tem conta? <Link href={`/login?next=${encodeURIComponent(destino)}`} className="font-bold text-primary hover:underline">Faça login</Link>
       </p>
     </div>
   );
+}
+
+export default function CadastroPage() {
+  return <Suspense fallback={<p>Carregando…</p>}><CadastroForm /></Suspense>;
 }
