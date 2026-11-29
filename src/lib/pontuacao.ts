@@ -32,6 +32,7 @@ const SELOS: Record<string, Selo> = {
   pontual: { id: "pontual", nome: "Pontual", descricao: "Confirmou com pelo menos 1 dia de antecedência", emoji: "⏰" },
   vozAtiva: { id: "voz-ativa", nome: "Voz ativa", descricao: "Enviou 5 mensagens no mural", emoji: "💬" },
   lenda: { id: "lenda", nome: "Lenda do grupo", descricao: "Passou de 50 pontos", emoji: "🏆" },
+  missionario: { id: "missionario", nome: "Missionário", descricao: "Concluiu 30 pontos em missões adaptativas", emoji: "🧭" },
 };
 
 /** Calcula pontos e selos apenas com dados que o grupo já carrega. */
@@ -39,6 +40,7 @@ export function calcularPontuacao(
   membros: MembroSimples[],
   eventos: EventoSimples[],
   mensagens: MensagemSimples[],
+  bonusPorUsuario: Record<string, number> = {},
 ): MembroPontuado[] {
   const mapa = new Map<string, MembroPontuado>();
   membros.forEach((membro) => {
@@ -89,16 +91,19 @@ export function calcularPontuacao(
 
   return Array.from(mapa.values()).map((registro) => {
     const pontosMensagens = Math.min(registro.mensagens, 10) * 2;
+    const bonusMissao = bonusPorUsuario[registro.usuarioId] ?? 0;
     const pontos = registro.eventosCriados * 10
       + registro.presencasConfirmadas * 5
       + registro.presencasAntecipadas * 3
-      + pontosMensagens;
+      + pontosMensagens
+      + bonusMissao;
     const selos: Selo[] = [];
     if (registro.eventosCriados >= 1) selos.push(SELOS.anfitriao);
     if (registro.eventosCriados >= 3) selos.push(SELOS.organizador);
     if (registro.presencasConfirmadas >= 1) selos.push(SELOS.presente);
     if (registro.presencasAntecipadas >= 1) selos.push(SELOS.pontual);
     if (registro.mensagens >= 5) selos.push(SELOS.vozAtiva);
+    if (bonusMissao >= 30) selos.push(SELOS.missionario);
     if (pontos >= 50) selos.push(SELOS.lenda);
     return { ...registro, pontos, selos };
   }).sort((a, b) => b.pontos - a.pontos || a.usuarioId.localeCompare(b.usuarioId));

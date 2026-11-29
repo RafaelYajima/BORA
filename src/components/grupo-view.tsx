@@ -7,13 +7,15 @@ import { CalendarPlus, Check, Copy, Eye, EyeOff, MessageCircle, Pencil, RefreshC
 import { ChatGrupo } from "@/components/chat";
 import { EnquetesGrupo } from "@/components/enquetes-grupo";
 import { ListaEventos } from "@/components/eventos-lista";
+import { MissaoAdaptativa } from "@/components/missao-adaptativa";
 import { RankingGrupo } from "@/components/ranking-grupo";
 import { Avatar, Erro, PageHeader } from "@/components/ui";
 import { gerarCodigoGrupo } from "@/lib/codigo";
+import type { SinaisEngajamento } from "@/lib/gamificacao-adaptativa";
 import { calcularPontuacao } from "@/lib/pontuacao";
 import { compartilharOuCopiar, copiarTexto, linkWhatsapp, textoConviteGrupo } from "@/lib/convites";
 import { createClient } from "@/lib/supabase/client";
-import type { EventoComGrupo, Grupo, MembroComPerfil, Mensagem, Profile } from "@/lib/types";
+import type { EventoComGrupo, Grupo, MembroComPerfil, Mensagem, MissaoAdaptativa as TipoMissaoAdaptativa, Profile } from "@/lib/types";
 
 export function GrupoView({
   grupo,
@@ -22,7 +24,9 @@ export function GrupoView({
   eventos,
   mensagens,
   perfis: perfisIniciais,
+  missoes,
   usuarioId,
+  onRecarregar,
 }: {
   grupo: Grupo;
   membroAtual: { is_admin: boolean; status: string };
@@ -30,7 +34,9 @@ export function GrupoView({
   eventos: EventoComGrupo[];
   mensagens: Mensagem[];
   perfis: Record<string, Profile>;
+  missoes: TipoMissaoAdaptativa[];
   usuarioId: string;
+  onRecarregar: () => void;
 }) {
   const router = useRouter();
   const admin = membroAtual.is_admin;
@@ -124,7 +130,36 @@ export function GrupoView({
 
   const ativos = membros.filter((m) => m.status === "ativo");
   const banidos = membros.filter((m) => m.status === "banido");
-  const ranking = useMemo(() => calcularPontuacao(ativos, eventos, mensagens), [ativos, eventos, mensagens]);
+  const bonusMissoes = useMemo(() => missoes.reduce<Record<string, number>>((total, missao) => {
+    if (missao.status === "concluida") {
+      total[missao.usuario_id] = (total[missao.usuario_id] ?? 0) + missao.recompensa;
+    }
+    return total;
+  }, {}), [missoes]);
+  const ranking = useMemo(
+    () => calcularPontuacao(ativos, eventos, mensagens, bonusMissoes),
+    [ativos, eventos, mensagens, bonusMissoes],
+  );
+  const meuRegistro = ranking.find((item) => item.usuarioId === usuarioId);
+  const minhaEntrada = membros.find((m) => m.usuario_id === usuarioId);
+  const sinais = useMemo<SinaisEngajamento>(() => ({
+    eventos_criados: meuRegistro?.eventosCriados ?? 0,
+    presencas_confirmadas: meuRegistro?.presencasConfirmadas ?? 0,
+    presencas_antecipadas: meuRegistro?.presencasAntecipadas ?? 0,
+    mensagens: meuRegistro?.mensagens ?? 0,
+    membroDesde: minhaEntrada?.criado_em ?? grupo.criado_em,
+    totalEventosGrupo: eventos.length,
+    isAdmin: admin,
+  }), [
+    admin,
+    eventos.length,
+    grupo.criado_em,
+    minhaEntrada?.criado_em,
+    meuRegistro?.eventosCriados,
+    meuRegistro?.presencasConfirmadas,
+    meuRegistro?.presencasAntecipadas,
+    meuRegistro?.mensagens,
+  ]);
 
   return (
     <>
@@ -203,6 +238,14 @@ export function GrupoView({
         </div>
 
         <aside className="space-y-4">
+          <MissaoAdaptativa
+            grupoId={grupo.id}
+            usuarioId={usuarioId}
+            sinais={sinais}
+            missoes={missoes}
+            onRecarregar={onRecarregar}
+          />
+
           <RankingGrupo ranking={ranking} perfis={perfis} usuarioId={usuarioId} />
 
           <section className="card p-5">

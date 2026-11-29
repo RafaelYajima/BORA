@@ -8,7 +8,7 @@ import { useAuth } from "@/components/auth-provider";
 import { GrupoView } from "@/components/grupo-view";
 import { EmptyState, Spinner } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
-import type { Evento, Grupo, MembroComPerfil, Mensagem, Profile } from "@/lib/types";
+import type { Evento, Grupo, MembroComPerfil, Mensagem, MissaoAdaptativa, Profile } from "@/lib/types";
 
 type Dados = {
   grupo: Grupo;
@@ -17,6 +17,7 @@ type Dados = {
   eventos: Evento[];
   mensagens: Mensagem[];
   perfis: Record<string, Profile>;
+  missoes: MissaoAdaptativa[];
 };
 
 export default function GrupoPage() {
@@ -25,6 +26,7 @@ export default function GrupoPage() {
   const { userId } = useAuth();
   const [dados, setDados] = useState<Dados | null>(null);
   const [negado, setNegado] = useState(false);
+  const [versao, setVersao] = useState(0);
 
   useEffect(() => {
     let ativo = true;
@@ -42,7 +44,7 @@ export default function GrupoPage() {
         if (ativo) setNegado(true);
         return;
       }
-      const [{ data: membrosData }, { data: eventosData }, { data: mensagensData }] = await Promise.all([
+      const [{ data: membrosData }, { data: eventosData }, { data: mensagensData }, { data: missoesData }] = await Promise.all([
         supabase
           .from("grupo_membros")
           .select("id, grupo_id, usuario_id, is_admin, status, criado_em, profiles(id, nome, tag, foto, criado_em)")
@@ -55,6 +57,12 @@ export default function GrupoPage() {
           .eq("grupo_id", id)
           .order("criado_em", { ascending: true })
           .limit(150),
+        supabase
+          .from("missoes_adaptativas")
+          .select("*")
+          .eq("grupo_id", id)
+          .order("criado_em", { ascending: false })
+          .limit(60),
       ]);
       if (!ativo) return;
       const membros = (membrosData ?? []) as unknown as MembroComPerfil[];
@@ -69,10 +77,11 @@ export default function GrupoPage() {
         eventos: (eventosData ?? []) as unknown as Evento[],
         mensagens,
         perfis,
+        missoes: (missoesData ?? []) as unknown as MissaoAdaptativa[],
       });
     })();
     return () => { ativo = false; };
-  }, [id, userId, router]);
+  }, [id, userId, router, versao]);
 
   if (negado) {
     return (
@@ -94,7 +103,9 @@ export default function GrupoPage() {
       eventos={dados.eventos}
       mensagens={dados.mensagens}
       perfis={dados.perfis}
+      missoes={dados.missoes}
       usuarioId={userId}
+      onRecarregar={() => setVersao((valor) => valor + 1)}
     />
   );
 }

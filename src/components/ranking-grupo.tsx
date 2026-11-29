@@ -29,7 +29,7 @@ export function RankingGrupo({
         <Trophy size={17} className="text-primary" />
       </div>
       <p className="mb-3 text-xs text-muted">
-        +10 por evento criado · +5 por presença confirmada · +3 se confirmou com 1 dia de antecedência · +2 por mensagem (até 10)
+        +10 por evento criado · +5 por presença confirmada · +3 se confirmou com 1 dia de antecedência · +2 por mensagem (até 10) · bônus das missões adaptativas concluídas
       </p>
       <ul className="space-y-3">
         {visiveis.map((item, indice) => {
