@@ -2,9 +2,11 @@ import type { EventoPagamentoConfig } from "./types";
 
 export type FormaPagamento = "pix" | "dinheiro";
 
-/** Novos formulários usam uma escolha exclusiva; o banco mantém compatibilidade com legados. */
-export function formasExclusivas(forma: FormaPagamento) {
-  return { aceita_pix: forma === "pix", aceita_dinheiro: forma === "dinheiro" };
+/** O organizador configura as opções aceitas; cada participante usa uma FormaPagamento. */
+export type FormasAceitas = FormaPagamento | "ambos";
+
+export function formasAceitas(forma: FormasAceitas) {
+  return { aceita_pix: forma !== "dinheiro", aceita_dinheiro: forma !== "pix" };
 }
 
 export function formatarReais(centavos: number) {

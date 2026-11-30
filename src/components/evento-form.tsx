@@ -28,7 +28,7 @@ import {
 } from "@/lib/geocodificacao";
 import { hojeISO, inicioEvento } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
-import { gerarPixCopiaCola, lerCentavos, textoPix, formasExclusivas, type FormaPagamento } from "@/lib/pagamentos";
+import { gerarPixCopiaCola, lerCentavos, textoPix, formasAceitas, type FormasAceitas } from "@/lib/pagamentos";
 import { PagamentoCampos } from "@/components/pagamento-campos";
 import type { Evento, Grupo, EventoPagamentoConfig } from "@/lib/types";
 
@@ -60,8 +60,9 @@ export function EventoForm({
   const router = useRouter();
   const [cobrar, setCobrar] = useState(!!pagamento);
   const [valor, setValor] = useState(pagamento ? (pagamento.valor_centavos / 100).toFixed(2).replace(".", ",") : "");
-  const legadoDuasFormas = !!(pagamento?.aceita_pix && pagamento.aceita_dinheiro);
-  const [formaPagamento, setFormaPagamento] = useState<FormaPagamento | null>(legadoDuasFormas ? null : pagamento?.aceita_dinheiro ? "dinheiro" : "pix");
+  const [formaPagamento, setFormaPagamento] = useState<FormasAceitas>(
+    pagamento?.aceita_pix && pagamento.aceita_dinheiro ? "ambos" : pagamento?.aceita_dinheiro ? "dinheiro" : "pix",
+  );
   const [chave, setChave] = useState(pagamento?.pix_chave ?? "");
   const [recebedor, setRecebedor] = useState(pagamento?.pix_nome ?? "");
   const [cidadePix, setCidadePix] = useState(pagamento?.pix_cidade ?? "");
@@ -324,19 +325,19 @@ export function EventoForm({
       }
     }
     let config: Omit<EventoPagamentoConfig, "evento_id" | "versao"> | null = null;
-    if (cobrar && pagamento && (pagamentoBloqueado || formaPagamento === null)) {
-      // Não converter condições financeiras de um evento legado ao editar só nome/data/local.
+    if (cobrar && pagamento && pagamentoBloqueado) {
+      // Preservar condições financeiras ao editar só nome/data/local.
       config = { valor_centavos: pagamento.valor_centavos, aceita_pix: pagamento.aceita_pix,
         aceita_dinheiro: pagamento.aceita_dinheiro, pix_chave: pagamento.pix_chave,
         pix_nome: pagamento.pix_nome, pix_cidade: pagamento.pix_cidade };
     } else if (cobrar) {
-      const pix = formaPagamento === "pix";
+      const pix = formaPagamento !== "dinheiro";
       const centavos = lerCentavos(valor);
       if (!centavos || !formaPagamento) {
-        setErro("Informe um valor de R$ 0,01 a R$ 999.999,99 e escolha PIX ou dinheiro.");
+        setErro("Informe um valor de R$ 0,01 a R$ 999.999,99 e escolha PIX, dinheiro ou ambos.");
         return;
       }
-      config = { valor_centavos: centavos, ...formasExclusivas(formaPagamento),
+      config = { valor_centavos: centavos, ...formasAceitas(formaPagamento),
         pix_chave: pix ? chave.trim() : null, pix_nome: pix ? textoPix(recebedor) : null, pix_cidade: pix ? textoPix(cidadePix) : null };
       if (pix) {
         try { gerarPixCopiaCola(config); }
@@ -572,7 +573,7 @@ export function EventoForm({
           </span>
         </label>
         <PagamentoCampos cobrar={cobrar} onCobrar={setCobrar} valor={valor} onValor={setValor}
-          forma={formaPagamento} onForma={setFormaPagamento} bloqueado={pagamentoBloqueado} legadoDuasFormas={legadoDuasFormas}
+          forma={formaPagamento} onForma={setFormaPagamento} bloqueado={pagamentoBloqueado}
           chave={chave} onChave={setChave} recebedor={recebedor} onRecebedor={setRecebedor}
           cidade={cidadePix} onCidade={setCidadePix} />
         {erro && <Erro mensagem={erro} />}
