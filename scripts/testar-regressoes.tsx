@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import { hojeISO, formatarData, inicioEvento, eventoEncerrado } from "../src/lib/format";
@@ -8,7 +8,8 @@ import { destinoInterno } from "../src/lib/navegacao";
 import { textoPopup } from "../src/lib/mapa-texto";
 import { calcularPontuacao, rankingPorResumo } from "../src/lib/pontuacao";
 import { endpointPushPermitido, escaparHtml } from "../supabase/functions/_shared/push";
-import { crc16Pix, gerarPixCopiaCola, lerCentavos, chavePixValida } from "../src/lib/pagamentos";
+import { crc16Pix, gerarPixCopiaCola, lerCentavos, chavePixValida, formasExclusivas, type FormaPagamento } from "../src/lib/pagamentos";
+import { PagamentoCampos } from "../src/components/pagamento-campos";
 import { PagamentoEvento } from "../src/components/pagamento-evento";
 import { createClient } from "../src/lib/supabase/client";
 import { ListaEventos } from "../src/components/eventos-lista";
@@ -114,6 +115,46 @@ async function main() {
   assert.doesNotMatch(dom.window.document.body.textContent!, /Lista A/);
   await act(async () => { root.unmount(); });
   console.log("OK troca de lista/aba na mesma instância React não conserva eventos antigos");
+
+  // Seletor segmentado controlado: só uma forma ativa, sem checkbox duplo.
+  assert.deepEqual(formasExclusivas("pix"),{aceita_pix:true,aceita_dinheiro:false});
+  assert.deepEqual(formasExclusivas("dinheiro"),{aceita_pix:false,aceita_dinheiro:true});
+  function CamposTeste({bloqueado=false,legado=false}:{bloqueado?:boolean;legado?:boolean}) {
+    const [forma,setForma]=useState<FormaPagamento|null>(legado ? null : "pix");
+    return createElement(PagamentoCampos,{
+      cobrar:true,onCobrar:()=>{},valor:"25,90",onValor:()=>{},forma,onForma:setForma,bloqueado,legadoDuasFormas:legado,
+      chave:"recebedor@example.test",onChave:()=>{},recebedor:"BORA TESTE",onRecebedor:()=>{},cidade:"ARACATUBA",onCidade:()=>{},
+    });
+  }
+  const rootCampos=createRoot(dom.window.document.getElementById("root")!);
+  const radios=()=>Array.from(dom.window.document.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
+  try {
+    await act(async()=>{rootCampos.render(createElement(CamposTeste));});
+    assert.equal(radios().length,2);
+    assert.equal(radios()[0].name,radios()[1].name);
+    assert.deepEqual(radios().map(r=>r.checked),[true,false]);
+    assert.equal(dom.window.document.querySelectorAll('input[type="checkbox"]').length,1); // só ativação da cobrança
+    for (const valor of ["dinheiro","pix","dinheiro","pix"]) {
+      await act(async()=>{radios().find(r=>r.value===valor)!.click();});
+      assert.equal(radios().filter(r=>r.checked).length,1);
+      assert.equal(radios().find(r=>r.checked)?.value,valor);
+      assert.equal(!!dom.window.document.getElementById("pix-chave"),valor==="pix");
+      const indicador=dom.window.document.querySelector('span[aria-hidden="true"]');
+      assert.ok(indicador?.className.includes(valor==="dinheiro" ? "translate-x-full" : "translate-x-0"));
+    }
+    await act(async()=>{rootCampos.render(createElement(CamposTeste,{key:"bloqueado",bloqueado:true}));});
+    assert.ok(radios().every(r=>r.matches(":disabled")));
+    await act(async()=>{radios()[1].click();});
+    assert.deepEqual(radios().map(r=>r.checked),[true,false]);
+    await act(async()=>{rootCampos.render(createElement(CamposTeste,{key:"legado",bloqueado:true,legado:true}));});
+    assert.equal(radios().length,0); // não representar uma condição dupla como se fosse só PIX
+    assert.match(dom.window.document.body.textContent!,/Configuração anterior: PIX e dinheiro/);
+    await act(async()=>{rootCampos.render(createElement(CamposTeste,{key:"legado-editavel",legado:true}));});
+    assert.deepEqual(radios().map(r=>r.checked),[false,false]); // não converter legado sem escolha explícita
+    await act(async()=>{radios()[1].click();});
+    assert.deepEqual(radios().map(r=>r.checked),[false,true]);
+    console.log("OK seletor deslizante PIX/dinheiro exclusivo, campos condicionais, bloqueio e legados");
+  } finally { await act(async()=>{rootCampos.unmount();}); }
 
   // API simulada: esta prova de UI não conecta ao Supabase nem envia pagamentos.
   process.env.NEXT_PUBLIC_SUPABASE_URL="https://teste.supabase.co";

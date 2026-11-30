@@ -15,7 +15,7 @@ O responsável escolheu **PIX com conferência manual e dinheiro**. Não se trat
 ## Uso
 
 1. Criador do evento ou admin ativo abre criar/editar evento.
-2. Marca **Cobrar participação neste evento**, define valor fixo por participante de R$ 0,01 a R$ 999.999,99 e escolhe PIX, dinheiro ou ambos. Sem marcação, não há cobrança.
+2. Marca **Cobrar participação neste evento**, define valor fixo por participante de R$ 0,01 a R$ 999.999,99 e escolhe **PIX ou dinheiro** no seletor deslizante. Apenas uma opção pode ficar ativa no formulário. Sem marcação, não há cobrança.
 3. Para PIX, informa chave, nome e cidade do recebedor. CPF/CNPJ sem pontuação, telefone internacional com `+55`, e-mail ou chave aleatória. Nome/cidade são convertidos para caracteres alfanuméricos sem acentos (25/15 caracteres). Prefira chave aleatória para reduzir exposição de dados pessoais.
 4. Participante ativo abre **Pagamento do evento**, inclusive no histórico de eventos. Pode ler/copiar o PIX ou escanear o QR **no aplicativo bancário**, conferindo destinatário e valor. Este QR não é o QR de check-in.
 5. Somente depois de transferir ou entregar dinheiro, usa **Já fiz o PIX** / **Já entreguei o dinheiro**. Isso cria o status **Aguardando conferência**, nunca confirma recebimento.
@@ -50,7 +50,7 @@ Este controle é operacional/manual, não um livro contábil ou comprovante banc
 
 ## Testes
 
-`npm run check`: lint, TypeScript, testes de gamificação, regressões React/helpers, PGlite e build. Ao término desta implementação, **42 cenários SQL** (13 novos), **9 blocos de regressão** (incluindo BR Code/CRC e UI de declaração versus confirmação) e os testes anteriores passaram.
+`npm run check`: lint, TypeScript, testes de gamificação, regressões React/helpers, PGlite e build. Ao término desta implementação, **42 cenários SQL** (13 novos), **10 blocos de regressão** (incluindo BR Code/CRC, seletor exclusivo e UI de declaração versus confirmação) e os testes anteriores passaram.
 
 PGlite executa todas as migrações e testa configuração opcional/atômica, grants, privacidade em eventos públicos, banimentos, valor canônico, formas permitidas, idempotência, correções/histórico, bloqueio de edição/exclusão e versões desatualizadas. Não simula conexões PostgreSQL concorrentes nem HTTP PostgREST real.
 
@@ -58,7 +58,7 @@ O teste React usa fetch simulado, sem banco remoto ou transferências, e comprov
 
 ### Roteiro manual antes de liberar
 
-- Evento gratuito, só dinheiro, só PIX e ambas as formas; salvar, recarregar e editar.
+- Evento gratuito, só dinheiro e só PIX; alternar pelo seletor, salvar, recarregar e editar. Validar também os eventos legados com ambas as formas.
 - Valor inválido, nenhuma forma selecionada e chave inválida: recusar sem criar/alterar evento parcialmente.
 - Duas contas participantes e uma de organizador: conferir isolamento entre participantes e acesso de pessoa externa/banida.
 - Ler QR/Copia e Cola em banco de teste ou ambiente apropriado, conferir valor/destinatário **sem transferir dinheiro real só para validar UI**.
@@ -67,3 +67,13 @@ O teste React usa fetch simulado, sem banco remoto ou transferências, e comprov
 - Depois de declarar, impedir mudança de valor/destinatário e exclusão de evento/grupo; edição de nome futuro continua permitida.
 - Evento passado continua permitindo declaração/conferência sem permitir edição do evento.
 - Testar teclado, foco, cópia negada e conexão interrompida; falha de carregamento não deve exibir status financeiro antigo como atualizado.
+
+## Ajuste de interface — seletor exclusivo
+
+O formulário passou a usar uma única escolha (`pix` ou `dinheiro`) em vez de dois booleanos independentes. O indicador desliza entre as opções, com inputs radio nativos, foco de teclado, área de toque de 44px e respeito a movimento reduzido. PIX mostra os dados do recebedor; dinheiro os oculta sem apagar o rascunho caso o organizador volte a PIX antes de salvar.
+
+Esta alteração é de frontend, **sem nova migração ou modificação de dados remotos**. A API/tabelas da migração 0014 mantêm compatibilidade com configurações anteriores que aceitam ambas as formas; não foi adicionada uma constraint exclusiva global.
+
+Na edição, a existência de registros financeiros é consultada antes de liberar o formulário. Com registros, os campos de cobrança ficam desabilitados e a configuração original é enviada sem conversão (o servidor continua sendo a autoridade para bloquear alterações, inclusive se chegar uma declaração enquanto a tela está aberta). Eventos legados com ambas as formas não são convertidos automaticamente. Sem registros, o organizador pode escolher explicitamente uma forma; se não escolher, salvar outros detalhes preserva a cobrança original.
+
+Regressões adicionais cobrem seleção mutuamente exclusiva, indicador deslizante, campos condicionais, flags enviadas pelo formulário, bloqueio de controles e apresentação de legados sem conversão silenciosa.

@@ -1,5 +1,12 @@
 import type { EventoPagamentoConfig } from "./types";
 
+export type FormaPagamento = "pix" | "dinheiro";
+
+/** Novos formulários usam uma escolha exclusiva; o banco mantém compatibilidade com legados. */
+export function formasExclusivas(forma: FormaPagamento) {
+  return { aceita_pix: forma === "pix", aceita_dinheiro: forma === "dinheiro" };
+}
+
 export function formatarReais(centavos: number) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(centavos / 100);
 }

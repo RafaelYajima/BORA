@@ -14,7 +14,7 @@ export default function EditarEventoPage() {
   const { id, eventoId } = useParams<{ id: string; eventoId: string }>();
   const router = useRouter();
   const { userId } = useAuth();
-  const [dados, setDados] = useState<{ grupo: Grupo; evento: Evento; pagamento: EventoPagamentoConfig | null } | null | undefined>(undefined);
+  const [dados, setDados] = useState<{ grupo: Grupo; evento: Evento; pagamento: EventoPagamentoConfig | null; pagamentoBloqueado: boolean } | null | undefined>(undefined);
   const [erro, setErro] = useState("");
   const [motivo, setMotivo] = useState<"acesso" | "encerrado" | null>(null);
 
@@ -22,11 +22,12 @@ export default function EditarEventoPage() {
     let ativo = true;
     (async () => {
       const supabase = createClient();
-      const [{ data: grupo }, { data: evento }, { data: vinculo }, config] = await Promise.all([
+      const [{ data: grupo }, { data: evento }, { data: vinculo }, config, registros] = await Promise.all([
         supabase.from("grupos").select("*").eq("id", id).maybeSingle(),
         supabase.from("eventos").select("*").eq("id", eventoId).eq("grupo_id", id).maybeSingle(),
         supabase.from("grupo_membros").select("is_admin, status").eq("grupo_id", id).eq("usuario_id", userId).maybeSingle(),
         supabase.from("evento_pagamento_config").select("*").eq("evento_id", eventoId).maybeSingle(),
+        supabase.from("evento_pagamentos").select("id").eq("evento_id", eventoId).limit(1),
       ]);
       if (!ativo) return;
       if (!grupo || !evento) {
@@ -43,8 +44,8 @@ export default function EditarEventoPage() {
         setDados(null);
         return;
       }
-      if (config.error) { setErro("Não foi possível carregar a configuração de pagamento. Recarregue a página antes de editar."); return; }
-      setDados({ grupo: grupo as Grupo, evento: evento as Evento, pagamento: config.data as EventoPagamentoConfig | null });
+      if (config.error || registros.error) { setErro("Não foi possível carregar a configuração de pagamento. Recarregue a página antes de editar."); return; }
+      setDados({ grupo: grupo as Grupo, evento: evento as Evento, pagamento: config.data as EventoPagamentoConfig | null, pagamentoBloqueado: !!registros.data?.length });
     })();
     return () => { ativo = false; };
   }, [id, eventoId, userId, router]);
@@ -64,5 +65,5 @@ export default function EditarEventoPage() {
     );
   }
   if (dados.evento.id !== eventoId || dados.grupo.id !== id) return <Spinner />;
-  return <EventoForm key={dados.evento.id} grupo={dados.grupo} evento={dados.evento} pagamento={dados.pagamento} />;
+  return <EventoForm key={dados.evento.id} grupo={dados.grupo} evento={dados.evento} pagamento={dados.pagamento} pagamentoBloqueado={dados.pagamentoBloqueado} />;
 }
