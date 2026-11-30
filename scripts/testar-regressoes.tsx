@@ -8,7 +8,7 @@ import { destinoInterno } from "../src/lib/navegacao";
 import { textoPopup } from "../src/lib/mapa-texto";
 import { calcularPontuacao, rankingPorResumo } from "../src/lib/pontuacao";
 import { endpointPushPermitido, escaparHtml } from "../supabase/functions/_shared/push";
-import { crc16Pix, gerarPixCopiaCola, lerCentavos, chavePixValida, formasExclusivas, type FormaPagamento } from "../src/lib/pagamentos";
+import { crc16Pix, gerarPixCopiaCola, lerCentavos, chavePixValida, formasAceitas, type FormasAceitas, type FormaPagamento } from "../src/lib/pagamentos";
 import { PagamentoCampos } from "../src/components/pagamento-campos";
 import { PagamentoEvento } from "../src/components/pagamento-evento";
 import { createClient } from "../src/lib/supabase/client";
@@ -116,13 +116,14 @@ async function main() {
   await act(async () => { root.unmount(); });
   console.log("OK troca de lista/aba na mesma instância React não conserva eventos antigos");
 
-  // Seletor segmentado controlado: só uma forma ativa, sem checkbox duplo.
-  assert.deepEqual(formasExclusivas("pix"),{aceita_pix:true,aceita_dinheiro:false});
-  assert.deepEqual(formasExclusivas("dinheiro"),{aceita_pix:false,aceita_dinheiro:true});
-  function CamposTeste({bloqueado=false,legado=false}:{bloqueado?:boolean;legado?:boolean}) {
-    const [forma,setForma]=useState<FormaPagamento|null>(legado ? null : "pix");
+  // Organizador configura o conjunto aceito; "ambos" não é uma forma de pagamento individual.
+  assert.deepEqual(formasAceitas("pix"),{aceita_pix:true,aceita_dinheiro:false});
+  assert.deepEqual(formasAceitas("dinheiro"),{aceita_pix:false,aceita_dinheiro:true});
+  assert.deepEqual(formasAceitas("ambos"),{aceita_pix:true,aceita_dinheiro:true});
+  function CamposTeste({bloqueado=false,inicial="pix"}:{bloqueado?:boolean;inicial?:FormasAceitas}) {
+    const [forma,setForma]=useState<FormasAceitas>(inicial);
     return createElement(PagamentoCampos,{
-      cobrar:true,onCobrar:()=>{},valor:"25,90",onValor:()=>{},forma,onForma:setForma,bloqueado,legadoDuasFormas:legado,
+      cobrar:true,onCobrar:()=>{},valor:"25,90",onValor:()=>{},forma,onForma:setForma,bloqueado,
       chave:"recebedor@example.test",onChave:()=>{},recebedor:"BORA TESTE",onRecebedor:()=>{},cidade:"ARACATUBA",onCidade:()=>{},
     });
   }
@@ -130,30 +131,26 @@ async function main() {
   const radios=()=>Array.from(dom.window.document.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
   try {
     await act(async()=>{rootCampos.render(createElement(CamposTeste));});
-    assert.equal(radios().length,2);
-    assert.equal(radios()[0].name,radios()[1].name);
-    assert.deepEqual(radios().map(r=>r.checked),[true,false]);
-    assert.equal(dom.window.document.querySelectorAll('input[type="checkbox"]').length,1); // só ativação da cobrança
-    for (const valor of ["dinheiro","pix","dinheiro","pix"]) {
+    assert.equal(radios().length,3);
+    assert.ok(radios().every(r=>r.name===radios()[0].name));
+    assert.deepEqual(radios().map(r=>r.checked),[true,false,false]);
+    assert.equal(dom.window.document.querySelectorAll('input[type="checkbox"]').length,1);
+    for (const valor of ["dinheiro","ambos","pix","ambos","dinheiro","pix"]) {
       await act(async()=>{radios().find(r=>r.value===valor)!.click();});
       assert.equal(radios().filter(r=>r.checked).length,1);
       assert.equal(radios().find(r=>r.checked)?.value,valor);
-      assert.equal(!!dom.window.document.getElementById("pix-chave"),valor==="pix");
+      assert.equal(!!dom.window.document.getElementById("pix-chave"),valor!=="dinheiro");
       const indicador=dom.window.document.querySelector('span[aria-hidden="true"]');
-      assert.ok(indicador?.className.includes(valor==="dinheiro" ? "translate-x-full" : "translate-x-0"));
+      assert.ok(indicador?.className.includes(valor==="ambos" ? "translate-x-[200%]" : valor==="dinheiro" ? "translate-x-full" : "translate-x-0"));
     }
-    await act(async()=>{rootCampos.render(createElement(CamposTeste,{key:"bloqueado",bloqueado:true}));});
+    await act(async()=>{rootCampos.render(createElement(CamposTeste,{key:"ambos",inicial:"ambos"}));});
+    assert.deepEqual(radios().map(r=>r.checked),[false,false,true]);
+    assert.ok(dom.window.document.getElementById("pix-chave"));
+    await act(async()=>{rootCampos.render(createElement(CamposTeste,{key:"bloqueado",bloqueado:true,inicial:"ambos"}));});
     assert.ok(radios().every(r=>r.matches(":disabled")));
-    await act(async()=>{radios()[1].click();});
-    assert.deepEqual(radios().map(r=>r.checked),[true,false]);
-    await act(async()=>{rootCampos.render(createElement(CamposTeste,{key:"legado",bloqueado:true,legado:true}));});
-    assert.equal(radios().length,0); // não representar uma condição dupla como se fosse só PIX
-    assert.match(dom.window.document.body.textContent!,/Configuração anterior: PIX e dinheiro/);
-    await act(async()=>{rootCampos.render(createElement(CamposTeste,{key:"legado-editavel",legado:true}));});
-    assert.deepEqual(radios().map(r=>r.checked),[false,false]); // não converter legado sem escolha explícita
-    await act(async()=>{radios()[1].click();});
-    assert.deepEqual(radios().map(r=>r.checked),[false,true]);
-    console.log("OK seletor deslizante PIX/dinheiro exclusivo, campos condicionais, bloqueio e legados");
+    await act(async()=>{radios()[0].click();});
+    assert.deepEqual(radios().map(r=>r.checked),[false,false,true]);
+    console.log("OK organizador escolhe PIX/dinheiro/ambos, campos PIX e bloqueio preservados");
   } finally { await act(async()=>{rootCampos.unmount();}); }
 
   // API simulada: esta prova de UI não conecta ao Supabase nem envia pagamentos.
@@ -164,6 +161,7 @@ async function main() {
   const canalOriginal=globalThis.BroadcastChannel;
   Object.defineProperty(globalThis,"BroadcastChannel",{value:undefined,writable:true,configurable:true});
   let declaracao:Record<string,unknown>|null=null, adminPagamento=false, recebido=false;
+  let formaEsperada:FormaPagamento="pix";
   const chamadas:string[]=[];
   dom.window.confirm=()=>true;
   globalThis.fetch=async (input,init) => {
@@ -171,8 +169,8 @@ async function main() {
     if(url.includes("evento_pagamento_config")) return Response.json({...configPix,pix_nome:"JOSE DA SILVA",pix_cidade:"ARACATUBA",evento_id:"evento-pago",versao:"versao-config",aceita_pix:true,aceita_dinheiro:true});
     if(url.includes("rpc/pode_gerenciar_pagamento")) return Response.json(adminPagamento);
     if(url.includes("rpc/informar_pagamento_evento")) {
-      assert.deepEqual(JSON.parse(String(init?.body)),{p_evento:"evento-pago",p_forma:"pix",p_versao:"versao-config"});
-      declaracao={versao:"versao-pagamento",id:"pagamento",usuario_id:"ativo",evento_id:"evento-pago",valor_centavos:2590,forma:"pix",status:"informado",informado_em:"2026-11-29T12:00:00Z",observacao:null};
+      assert.deepEqual(JSON.parse(String(init?.body)),{p_evento:"evento-pago",p_forma:formaEsperada,p_versao:"versao-config"});
+      declaracao={versao:"versao-pagamento",id:"pagamento",usuario_id:"ativo",evento_id:"evento-pago",valor_centavos:2590,forma:formaEsperada,status:"informado",informado_em:"2026-11-29T12:00:00Z",observacao:null};
       return Response.json("pagamento");
     }
     if(url.includes("rpc/revisar_pagamento_evento")) {
@@ -194,6 +192,13 @@ async function main() {
     assert.match(dom.window.document.body.textContent!,/25,90/);
     assert.ok(dom.window.document.body.textContent!.includes("Não" ) || dom.window.document.body.textContent!.includes("não"));
     assert.equal(recebido,false);
+    assert.equal(radios().length,2); // nunca oferecer "ambos" ao participante
+    assert.ok(radios().every(r=>r.name===radios()[0].name));
+    await act(async()=>{radios().find(r=>r.value==="dinheiro")!.click();});
+    assert.deepEqual(radios().map(r=>r.checked),[false,true]);
+    assert.ok(botao("Já entreguei o dinheiro — informar"));
+    await act(async()=>{radios().find(r=>r.value==="pix")!.click();});
+    assert.deepEqual(radios().map(r=>r.checked),[true,false]);
     await clicar("Já fiz o PIX — informar ao organizador");
     assert.match(dom.window.document.body.textContent!,/Aguardando conferência/);
     assert.equal(recebido,false);
@@ -204,6 +209,16 @@ async function main() {
     assert.equal(recebido,true);
     assert.match(dom.window.document.body.textContent!,/Recebimento confirmado manualmente/);
     console.log("OK React: PIX informado não confirma recebimento; conferência manual separada");
+    declaracao=null; adminPagamento=false; recebido=false; formaEsperada="dinheiro";
+    await act(async()=>{rootPagamento.render(createElement(PagamentoEvento,{key:"dinheiro",eventoId:"evento-pago",usuarioId:"ativo"}));});
+    await clicar(" Pagamento do evento");
+    await act(async()=>{radios().find(r=>r.value==="dinheiro")!.click();});
+    assert.equal(radios().filter(r=>r.checked).length,1);
+    await clicar("Já entreguei o dinheiro — informar");
+    assert.match(dom.window.document.body.textContent!,/Aguardando conferência/);
+    assert.equal(recebido,false);
+    assert.doesNotMatch(dom.window.document.body.textContent!,/Recebimento confirmado manualmente/);
+    console.log("OK participante escolhe uma forma entre as duas aceitas e informa só dinheiro");
   } finally {
     await act(async()=>{rootPagamento.unmount();});
     await createClient().auth.stopAutoRefresh();

@@ -138,15 +138,15 @@ export function PagamentoEvento({ eventoId, usuarioId }: { eventoId: string; usu
           {dados.meu.status !== "recusado" && <p className="text-xs">Não pague novamente. Se informou por engano, fale com o organizador para corrigir.</p>}
         </div>}
         {(!dados?.meu || dados.meu.status === "recusado") && <fieldset disabled={bloqueado} className="space-y-2">
-          <legend className="text-sm font-semibold">Já realizou o pagamento?</legend>
+          <legend className="text-sm font-semibold">Como você pagou?</legend>
           <div className="flex gap-4 text-sm">
-            {config.aceita_pix && <label><input type="radio" name={`${id}-forma`} checked={selecionada === "pix"} onChange={() => setForma("pix")} /> PIX</label>}
-            {config.aceita_dinheiro && <label><input type="radio" name={`${id}-forma`} checked={selecionada === "dinheiro"} onChange={() => setForma("dinheiro")} /> Dinheiro</label>}
+            {config.aceita_pix && <label><input type="radio" name={`${id}-forma`} value="pix" checked={selecionada === "pix"} onChange={() => setForma("pix")} /> PIX</label>}
+            {config.aceita_dinheiro && <label><input type="radio" name={`${id}-forma`} value="dinheiro" checked={selecionada === "dinheiro"} onChange={() => setForma("dinheiro")} /> Dinheiro</label>}
           </div>
           <button type="button" className="btn-primary text-xs" disabled={selecionada === "pix" && !!erroPix} onClick={() => void informar()}>
             {selecionada === "pix" ? "Já fiz o PIX — informar ao organizador" : "Já entreguei o dinheiro — informar"}
           </button>
-          <p className="text-xs text-muted">Informe somente depois de pagar. Aguarde a conferência manual, inclusive para dinheiro.</p>
+          <p className="text-xs text-muted">Selecione apenas a forma que você usou, entre as aceitas pelo evento. Informe somente depois de pagar e aguarde a conferência manual.</p>
         </fieldset>}
         {dados?.admin && <div className="space-y-3 border-t border-line pt-3">
           <h4 className="font-semibold text-ink">Conferência do organizador</h4>
