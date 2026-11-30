@@ -118,6 +118,6 @@ O projeto PHP original continua no repositório `RafaelYajima/BORA`, intacto.
 
 ## Pagamento opcional dos eventos
 
-Ao criar/editar um evento, marque **Cobrar participação neste evento**, informe o valor e selecione **PIX**, **dinheiro** ou ambos. PIX gera QR e Copia e Cola a partir dos dados do recebedor. No evento, abra **Pagamento do evento**: o participante informa o pagamento realizado; criador do evento ou admin ativo confere o recebimento manualmente. Não há gateway, verificação bancária, cartão ou estorno automático.
+Ao criar/editar um evento, marque **Cobrar participação neste evento**, informe o valor e selecione **PIX ou dinheiro** no seletor deslizante (uma opção por evento). PIX gera QR e Copia e Cola a partir dos dados do recebedor. No evento, abra **Pagamento do evento**: o participante informa o pagamento realizado; criador do evento ou admin ativo confere o recebimento manualmente. Não há gateway, verificação bancária, cartão ou estorno automático.
 
 **Depende da migração `0014` antes de publicar este frontend**, inclusive para salvar eventos gratuitos. Alterações de valor/destinatário e exclusões são bloqueadas após registros financeiros. Procedimento, limites e roteiro de testes: [docs/pagamentos-manuais.md](docs/pagamentos-manuais.md).
