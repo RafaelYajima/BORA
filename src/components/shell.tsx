@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { CalendarDays, Compass, Home, LogOut, Moon, Plus, Sun, Users, UserRound } from "lucide-react";
+import { Crown, CalendarDays, Compass, Home, LogOut, Moon, Plus, Sun, Users, UserRound } from "lucide-react";
 import { desativarPushDispositivo } from "@/lib/push";
 import { createClient } from "@/lib/supabase/client";
+import { ProAviso } from "@/components/pro-aviso";
 import { Avatar, Logo } from "@/components/ui";
 
-type Usuario = { nome: string; tag: string; foto: string | null; email?: string };
+type Usuario = { id: string; nome: string; tag: string; foto: string | null; email?: string };
 
 const LINKS = [
   { href: "/dashboard", label: "Início", icone: Home },
@@ -75,9 +76,10 @@ export function Shell({ usuario, children }: { usuario: Usuario; children: React
             >
               <Moon size={19} className="dark:hidden" /><Sun size={19} className="hidden dark:block" />
             </button>
+            <Link href="/pro" aria-current={ativo("/pro") ? "page" : undefined} className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-primary/30 bg-primary/10 px-2 text-xs font-bold text-primary" title="Conhecer o BORA PRO"><Crown size={16} /> PRO</Link>
             <div className="relative">
               <button onClick={() => setMenu(!menu)} aria-label="Abrir menu do perfil" aria-expanded={menu} aria-controls="menu-perfil" className="flex items-center gap-2 rounded-full p-0.5 transition hover:ring-2 hover:ring-primary/40">
-                <Avatar nome={usuario.nome} foto={usuario.foto} tamanho={36} />
+                <Avatar usuarioId={usuario.id} nome={usuario.nome} foto={usuario.foto} tamanho={36} />
               </button>
               {menu && (
                 <>
@@ -104,7 +106,7 @@ export function Shell({ usuario, children }: { usuario: Usuario; children: React
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl px-4 py-8">{children}</main>
+      <main className="mx-auto w-full max-w-6xl px-4 py-8"><ProAviso />{children}</main>
 
       <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-line bg-surface/95 backdrop-blur-xl lg:hidden">
         <div className="mx-auto flex max-w-lg items-center justify-around px-2 py-2">

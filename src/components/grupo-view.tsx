@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { CalendarPlus, Check, Copy, Eye, EyeOff, MessageCircle, Pencil, RefreshCw, Share2, Shield, Trash2, UserMinus, UserPlus, Users } from "lucide-react";
+import { ProBanner } from "@/components/pro-banner";
 import { ChatGrupo } from "@/components/chat";
 import { EnquetesGrupo } from "@/components/enquetes-grupo";
 import { ListaEventos } from "@/components/eventos-lista";
@@ -172,6 +173,7 @@ export function GrupoView({
         }
       />
 
+      <ProBanner grupoId={grupo.id} podeEditar={admin} />
       {mostrarCodigo && (
         <div className="card mb-6 flex flex-wrap items-center justify-between gap-3 border-primary/30 bg-primary/5 p-4">
           <div>
@@ -248,7 +250,7 @@ export function GrupoView({
                 const souEu = membro.usuario_id === usuarioId;
                 return (
                   <li key={membro.id} className="flex items-center gap-3">
-                    <Avatar nome={perfil?.nome ?? "?"} foto={perfil?.foto} tamanho={36} />
+                    <Avatar usuarioId={membro.usuario_id} nome={perfil?.nome ?? "?"} foto={perfil?.foto} tamanho={36} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-ink">{souEu ? "Você" : perfil?.nome ?? "Participante"} {membro.is_admin && <Shield size={12} className="inline text-primary" />}</p>
                       <p className="text-xs text-muted">{perfil?.tag ?? ""}{membro.is_admin ? " · Admin" : ""}</p>

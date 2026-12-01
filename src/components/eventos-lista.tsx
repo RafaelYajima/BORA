@@ -8,6 +8,7 @@ import { CheckinEvento } from "@/components/checkin-evento";
 import { EventoAcoes } from "@/components/evento-acoes";
 import { EventoItens } from "@/components/evento-itens";
 import { LembreteEvento } from "@/components/lembrete-evento";
+import { ProBanner } from "@/components/pro-banner";
 import { PagamentoEvento } from "@/components/pagamento-evento";
 import { MapaModal } from "@/components/mapa";
 import { EmptyState, Erro } from "@/components/ui";
@@ -118,7 +119,8 @@ export function ListaEventos({
                   <div className="mt-3 text-xs text-muted">
                     {evento.local_evento ? <EnderecoResumo texto={evento.local_evento} /> : "Local não informado"}
                   </div>
-                  <PagamentoEvento key={`${evento.id}-${usuarioId}`} eventoId={evento.id} usuarioId={usuarioId} />
+                  <ProBanner eventoId={evento.id} podeEditar={organizador} />
+                <PagamentoEvento key={`${evento.id}-${usuarioId}`} eventoId={evento.id} usuarioId={usuarioId} />
                   {vou > 0 && (
                     <p className="mt-2 text-xs text-muted"><Check size={14} className="inline text-success" /> {vou} confirmação{vou === 1 ? "" : "ões"} registrada{vou === 1 ? "" : "s"}</p>
                   )}
@@ -193,6 +195,7 @@ export function ListaEventos({
 
                 <EventoAcoes evento={evento} grupo={evento.grupos} />
                 <EventoItens eventoId={evento.id} usuarioId={usuarioId} podeGerenciar={podeGerenciar} />
+                <ProBanner eventoId={evento.id} podeEditar={organizador} />
                 <PagamentoEvento key={`${evento.id}-${usuarioId}`} eventoId={evento.id} usuarioId={usuarioId} />
                 <CheckinEvento eventoId={evento.id} usuarioId={usuarioId} organizador={organizador} />
                 <LembreteEvento eventoId={evento.id} usuarioId={usuarioId} />

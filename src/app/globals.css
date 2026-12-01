@@ -131,3 +131,23 @@ h1, h2, h3, h4, .font-display {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* Paletas PRO de catálogo: nenhuma cor/CSS arbitrária vem do usuário. */
+[data-pro-tema="oceano"] { --pro-fill: #0369a1; --brand: #0369a1; --brand-dark: #075985; --pro-gradiente: linear-gradient(135deg,#0369a1,#0891b2); }
+[data-pro-tema="violeta"] { --pro-fill: #7c3aed; --brand: #7c3aed; --brand-dark: #6d28d9; --pro-gradiente: linear-gradient(135deg,#7c3aed,#6d28d9); }
+[data-pro-tema="floresta"] { --pro-fill: #047857; --brand: #047857; --brand-dark: #065f46; --pro-gradiente: linear-gradient(135deg,#047857,#0f766e); }
+[data-pro-tema="rubi"] { --pro-fill: #be123c; --brand: #be123c; --brand-dark: #9f1239; --pro-gradiente: linear-gradient(135deg,#be123c,#9f1239); }
+[data-pro-tema="aurora"] { --pro-fill: #6d28d9; --brand: #6d28d9; --brand-dark: #5b21b6; --pro-gradiente: linear-gradient(120deg,#6d28d9,#0369a1,#047857); }
+[data-pro-tema="crepusculo"] { --pro-fill: #9d174d; --brand: #9d174d; --brand-dark: #831843; --pro-gradiente: linear-gradient(120deg,#9d174d,#9a3412); }
+.dark[data-pro-tema="oceano"] { --brand: #38bdf8; --brand-dark: #7dd3fc; }
+.dark[data-pro-tema="violeta"] { --brand: #a78bfa; --brand-dark: #c4b5fd; }
+.dark[data-pro-tema="floresta"] { --brand: #34d399; --brand-dark: #6ee7b7; }
+.dark[data-pro-tema="rubi"] { --brand: #fb7185; --brand-dark: #fda4af; }
+.dark[data-pro-tema="aurora"] { --brand: #a78bfa; --brand-dark: #c4b5fd; }
+.dark[data-pro-tema="crepusculo"] { --brand: #f9a8d4; --brand-dark: #fbcfe8; }
+[data-pro-tema]:not([data-pro-tema="padrao"]) .btn-primary { background-image: var(--pro-gradiente); color: white; }
+.pro-borda-pulso { animation: pro-pulso 3s ease-in-out infinite; }
+@keyframes pro-pulso { 0%, 100% { box-shadow: 0 0 0 0 #8b5cf640; } 50% { box-shadow: 0 0 0 4px #8b5cf625; } }
+@media (prefers-reduced-motion: reduce) { .pro-borda-pulso { animation: none; } }
+
+.dark[data-pro-tema]:not([data-pro-tema="padrao"]) .bg-primary { background-color: var(--pro-fill); }

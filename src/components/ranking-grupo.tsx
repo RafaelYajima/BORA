@@ -38,7 +38,7 @@ export function RankingGrupo({
           return (
             <li key={item.usuarioId} className={`flex items-center gap-3 rounded-xl px-2 py-1.5 ${souEu ? "bg-primary/10" : ""}`}>
               <span className="w-6 text-center text-base">{MEDALHAS[indice] ?? `#${indice + 1}`}</span>
-              <Avatar nome={perfil?.nome ?? "?"} foto={perfil?.foto} tamanho={30} />
+              <Avatar usuarioId={item.usuarioId} nome={perfil?.nome ?? "?"} foto={perfil?.foto} tamanho={30} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-ink">{souEu ? "Você" : perfil?.nome ?? "Participante"}</p>
                 {item.selos.length > 0 && (

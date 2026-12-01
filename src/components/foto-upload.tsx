@@ -84,7 +84,7 @@ export function FotoUpload({
   return (
     <div className="flex flex-col items-center">
       <button onClick={() => input.current?.click()} disabled={enviando} className="group relative" aria-label="Trocar foto de perfil">
-        <Avatar nome={nome} foto={fotoAtual} tamanho={112} className="border-4 border-surface shadow-lg" />
+        <Avatar usuarioId={usuarioId} nome={nome} foto={fotoAtual} tamanho={112} className="border-4 border-surface shadow-lg" />
         <span className="absolute bottom-0 right-0 flex h-9 w-9 items-center justify-center rounded-full bg-primary text-white shadow-md ring-4 ring-surface">
           <Camera size={16} />
         </span>

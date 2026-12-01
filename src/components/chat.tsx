@@ -102,7 +102,7 @@ export function ChatGrupo({
           const meu = mensagem.usuario_id === usuarioId;
           return (
             <div key={mensagem.id} className={`flex gap-2 ${meu ? "flex-row-reverse" : ""}`}>
-              <Avatar nome={autor?.nome ?? "?"} foto={autor?.foto} tamanho={30} />
+              <Avatar usuarioId={mensagem.usuario_id} nome={autor?.nome ?? "?"} foto={autor?.foto} tamanho={30} />
               <div className={`max-w-[80%] ${meu ? "text-right" : ""}`}>
                 <p className="mb-0.5 text-[11px] font-semibold text-muted">
                   {meu ? "Você" : (autor?.nome ?? "Participante")} · {formatarDataHora(mensagem.criado_em)}

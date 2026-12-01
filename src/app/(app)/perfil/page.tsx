@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CalendarDays, Mail, MessageCircle, Pencil, Ticket, Trophy, Users } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { usePro } from "@/components/pro-provider";
+import { medalhaPro, mesesPro, proVigente } from "@/lib/pro";
 import { FotoUpload } from "@/components/foto-upload";
 import { PageHeader, Spinner } from "@/components/ui";
 import { selosGlobais } from "@/lib/pontuacao";
@@ -11,6 +13,8 @@ import { createClient } from "@/lib/supabase/client";
 
 export default function PerfilPage() {
   const { userId, email, perfil } = useAuth();
+  const pro = usePro();
+  const visual = pro?.visuais[userId];
   const [contagens, setContagens] = useState<{ grupos: number; eventos: number; confirmadas: number; mensagens: number } | null>(null);
 
   useEffect(() => {
@@ -48,6 +52,8 @@ export default function PerfilPage() {
           <FotoUpload usuarioId={userId} nome={nome} foto={perfil.foto} />
           <h2 className="font-display mt-5 text-2xl font-extrabold text-ink">{nome}</h2>
           <p className="font-semibold text-primary">{perfil.tag}</p>
+          {proVigente(visual, pro?.agora) && visual && <p className="mt-2 text-xs font-semibold text-primary">{medalhaPro(mesesPro(visual.sequencia_desde, visual.fim, pro?.agora))}</p>}
+          <Link href="/pro" className="mt-3 inline-block text-sm font-semibold text-primary underline">Meu PRO e personalização</Link>
           <p className="mt-3 inline-flex items-center gap-1.5 text-sm text-muted"><Mail size={15} /> {email}</p>
           <p className="mt-1 text-xs text-muted">No BORA desde {desde}</p>
         </section>
