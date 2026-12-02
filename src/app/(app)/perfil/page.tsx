@@ -7,7 +7,7 @@ import { useAuth } from "@/components/auth-provider";
 import { usePro } from "@/components/pro-provider";
 import { medalhaPro, mesesPro, proVigente } from "@/lib/pro";
 import { FotoUpload } from "@/components/foto-upload";
-import { PageHeader, Spinner } from "@/components/ui";
+import { FalhaCarregamento, PageHeader, Spinner } from "@/components/ui";
 import { selosGlobais } from "@/lib/pontuacao";
 import { createClient } from "@/lib/supabase/client";
 
@@ -17,20 +17,27 @@ export default function PerfilPage() {
   const visual = pro?.visuais[userId];
   const [contagens, setContagens] = useState<{ grupos: number; eventos: number; confirmadas: number; mensagens: number } | null>(null);
 
+  const [erroCarga, setErroCarga] = useState("");
+  const [tentativa, setTentativa] = useState(0);
+
   useEffect(() => {
     let ativo = true;
     (async () => {
       const supabase = createClient();
-      const [{ count: grupos }, { count: eventos }, { count: confirmadas }, { count: mensagens }] = await Promise.all([
+      const respostas = await Promise.all([
         supabase.from("grupo_membros").select("id", { count: "exact", head: true }).eq("usuario_id", userId).eq("status", "ativo"),
         supabase.from("eventos").select("id", { count: "exact", head: true }).eq("criador_id", userId),
         supabase.from("presencas").select("id", { count: "exact", head: true }).eq("usuario_id", userId).eq("status", "vou"),
         supabase.from("mensagens").select("id", { count: "exact", head: true }).eq("usuario_id", userId),
       ]);
+      if (respostas.some((r) => r.error)) throw new Error("Falha nas contagens");
+      const [{ count: grupos }, { count: eventos }, { count: confirmadas }, { count: mensagens }] = respostas;
       if (ativo) setContagens({ grupos: grupos ?? 0, eventos: eventos ?? 0, confirmadas: confirmadas ?? 0, mensagens: mensagens ?? 0 });
-    })();
+    })().catch(() => { if (ativo) setErroCarga("Não foi possível carregar seu resumo. Verifique a conexão e tente novamente."); });
     return () => { ativo = false; };
-  }, [userId]);
+  }, [userId, tentativa]);
+
+  if (erroCarga) return <FalhaCarregamento mensagem={erroCarga} tentarNovamente={() => { setErroCarga(""); setTentativa((v) => v + 1); }} />;
 
   const nome = perfil.nome;
   const desde = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(new Date(perfil.criado_em));

@@ -127,3 +127,10 @@ Ao criar/editar um evento, marque **Cobrar participação neste evento**, inform
 Página `/pro` com botão ao lado do avatar no header, valores de apresentação **R$ 10/mês ou R$ 100/ano**, estúdio de temas/bordas e contratação desabilitada. A migração **`0015_pro_personalizacao.sql`** prepara acesso controlado pelo serviço, catálogo de visuais, GIF separado da foto gratuita e banners privados. O avatar personalizado é compartilhado pelo chat, membros, ranking, perfil e header. Avisos de vencimento são **dentro do app**, na última semana e após o prazo; ainda não há cobrança, renovação, e-mail/push de assinatura nem bordas avulsas à venda.
 
 **Não confundir fundação implementada com lançamento comercial.** Exige migração 0015 antes do frontend e validação de Storage/PostgREST em staging. Nenhum usuário recebe PRO automaticamente. Política de sequência, mídia e implantação: [docs/plano-pro.md](docs/plano-pro.md).
+
+### Revisão de fluxos no navegador
+
+- `npx playwright install --with-deps chromium` (primeira execução)
+- `npm run test:browser` — 17 cenários em desktop e mobile (34 execuções), com API **simulada**, sem contas ou dados reais. O Playwright inicia o app com URL/chave fictícias e bloqueia acessos externos nos cenários.
+- Esses testes rodam no job `browser-ui`, separado de `npm run check`. Traces e capturas de falha ficam como artefato do CI por 7 dias (fixtures fictícias; não apontar os testes para produção).
+- Diagnóstico, correções, evidências e pendências para teste integrado real: [revisão de fechamento da primeira etapa](docs/revisao-primeira-etapa.md).

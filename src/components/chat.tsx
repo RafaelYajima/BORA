@@ -67,21 +67,24 @@ export function ChatGrupo({
     if (!conteudo) return;
     setErro("");
     setEnviando(true);
-    const supabase = createClient();
-    const { data, error } = await supabase
-      .from("mensagens")
-      .insert({ grupo_id: grupoId, usuario_id: usuarioId, mensagem: conteudo })
-      .select()
-      .single();
-    setEnviando(false);
-    if (error || !data) {
-      setErro(error?.message ?? "Não foi possível enviar a mensagem.");
-      return;
-    }
-    const enviada = data as Mensagem;
-    setMensagens((lista) => (lista.some((m) => m.id === enviada.id) ? lista : [...lista, enviada].slice(-150)));
-    setTexto("");
-    onAtualizar?.();
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from("mensagens")
+        .insert({ grupo_id: grupoId, usuario_id: usuarioId, mensagem: conteudo })
+        .select()
+        .single();
+      setEnviando(false);
+      if (error || !data) {
+        setErro(error?.message ?? "Não foi possível enviar a mensagem.");
+        return;
+      }
+      const enviada = data as Mensagem;
+      setMensagens((lista) => (lista.some((m) => m.id === enviada.id) ? lista : [...lista, enviada].slice(-150)));
+      setTexto("");
+      onAtualizar?.();
+    } catch { setErro("Não foi possível enviar. Verifique a conexão e tente novamente."); }
+    finally { setEnviando(false); }
   }
 
   return (
@@ -89,7 +92,7 @@ export function ChatGrupo({
       <header className="flex items-center justify-between border-b border-line px-4 py-3">
         <h3 className="section-title">💬 Mural do grupo</h3>
         <span className="text-xs font-medium text-muted">
-          {podeEnviar ? `${mensagens.length} mensagem${mensagens.length === 1 ? "" : "s"}` : "Só administradores escrevem"}
+          {podeEnviar ? `${mensagens.length} ${mensagens.length === 1 ? "mensagem" : "mensagens"}` : "Só administradores escrevem"}
         </span>
       </header>
 

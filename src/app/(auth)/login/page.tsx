@@ -20,14 +20,18 @@ function LoginForm() {
     e.preventDefault();
     setErro("");
     setCarregando(true);
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({ email, password: senha });
-    if (error) {
-      setErro(error.message === "Invalid login credentials" ? "E-mail ou senha incorretos." : error.message);
-      setCarregando(false);
-      return;
-    }
-    router.replace(destino);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.signInWithPassword({ email, password: senha });
+      if (error) {
+        setErro(error.message === "Invalid login credentials" ? "E-mail ou senha incorretos." : error.message);
+        setCarregando(false);
+        return;
+      }
+      router.replace(destino);
+    } catch {
+      setErro("Não foi possível concluir. Verifique a conexão e tente novamente.");
+    } finally { setCarregando(false); }
   }
 
   return (

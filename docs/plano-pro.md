@@ -71,7 +71,7 @@ Com `prefers-reduced-motion: reduce`, GIF é substituído visualmente pela foto 
 
 ## Verificações automatizadas
 
-`npm run check` executa lint, TypeScript, gamificação, regressões helpers/React, PGlite e build. Foram adicionados nove cenários SQL PRO: total **51 cenários**, com todas as migrações `0001`–`0015`, sem rede ou banco remoto. Regressões helpers/React: **14 blocos** no total.
+`npm run check` executa lint, TypeScript, gamificação, regressões helpers/React, PGlite e build. Foram adicionados nove cenários SQL PRO: total **51 cenários**, com todas as migrações `0001`–`0015`, sem rede ou banco remoto. Regressões helpers/React: **15 blocos** no total.
 
 Cobertura: ausência de autoativação/escrita direta, RPC só do serviço, validação de período, renovação contínua/reset pós-lacuna, catálogo fechado, mídia própria, isolamento de colegas/externos/banidos, expiração sem cron, banners condicionados a direitos e validade, política de Storage. Helpers cobrem preços/avisos, meses civis, vencimento exato, tipos/tamanhos/cabeçalhos e dimensões GIF; React cobre renderização compartilhada do avatar PRO versus gratuito e fallback de movimento reduzido.
 

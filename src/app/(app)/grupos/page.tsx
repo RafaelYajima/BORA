@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Plus, Search, Ticket } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { GrupoCard } from "@/components/grupo-card";
-import { EmptyState, PageHeader, Spinner } from "@/components/ui";
+import { EmptyState, FalhaCarregamento, PageHeader, Spinner } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
 import type { Grupo } from "@/lib/types";
 
@@ -16,34 +16,41 @@ export default function GruposPage() {
   const [grupos, setGrupos] = useState<GrupoComAdmin[] | null>(null);
   const [contagens, setContagens] = useState<Record<string, number>>({});
 
+  const [erroCarga, setErroCarga] = useState("");
+  const [tentativa, setTentativa] = useState(0);
+
   useEffect(() => {
     let ativo = true;
     (async () => {
       const supabase = createClient();
-      const { data: vinculos } = await supabase
+      const { data: vinculos, error } = await supabase
         .from("grupo_membros")
         .select("grupo_id, is_admin, grupos(*)")
         .eq("usuario_id", userId)
         .eq("status", "ativo");
+      if (error) throw error;
       const lista = ((vinculos ?? []) as unknown as { grupo_id: string; is_admin: boolean; grupos: Grupo | null }[])
         .map((v) => ({ ...(v.grupos as Grupo), admin: v.is_admin }))
         .filter((g) => g && g.id);
       const resultados = await Promise.all(
         lista.map(async (g) => {
-          const { count } = await supabase
+          const { count, error } = await supabase
             .from("grupo_membros")
             .select("id", { count: "exact", head: true })
             .eq("grupo_id", g.id)
             .eq("status", "ativo");
+          if (error) throw error;
           return [g.id, count ?? 0] as const;
         }),
       );
       if (!ativo) return;
       setGrupos(lista);
       setContagens(Object.fromEntries(resultados));
-    })();
+    })().catch(() => { if (ativo) setErroCarga("Não foi possível carregar seus grupos. Verifique a conexão e tente novamente."); });
     return () => { ativo = false; };
-  }, [userId]);
+  }, [userId, tentativa]);
+
+  if (erroCarga) return <FalhaCarregamento mensagem={erroCarga} tentarNovamente={() => { setErroCarga(""); setTentativa((v) => v + 1); }} />;
 
   return (
     <>

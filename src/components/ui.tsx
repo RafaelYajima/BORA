@@ -117,7 +117,7 @@ export function EmptyState({
 
 export function Spinner({ label = "Carregando..." }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-3 py-16 text-sm text-muted">
+    <div role="status" className="flex items-center justify-center gap-3 py-16 text-sm text-muted">
       <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       {label}
     </div>
@@ -130,4 +130,8 @@ export function Erro({ mensagem }: { mensagem: string }) {
       {mensagem}
     </p>
   );
+}
+
+export function FalhaCarregamento({ mensagem, tentarNovamente }: { mensagem: string; tentarNovamente: () => void }) {
+  return <div className="space-y-3"><Erro mensagem={mensagem} /><button type="button" className="btn-secondary" onClick={tentarNovamente}>Tentar novamente</button></div>;
 }

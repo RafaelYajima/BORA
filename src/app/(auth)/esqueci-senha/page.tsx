@@ -16,13 +16,17 @@ export default function EsqueciSenhaPage() {
     e.preventDefault();
     setErro("");
     setCarregando(true);
-    const supabase = createClient();
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth/callback?next=/redefinir-senha`,
-    });
-    setCarregando(false);
-    if (error) return setErro(error.message);
-    setEnviado(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/auth/callback?next=/redefinir-senha`,
+      });
+      setCarregando(false);
+      if (error) return setErro(error.message);
+      setEnviado(true);
+    } catch {
+      setErro("Não foi possível concluir. Verifique a conexão e tente novamente.");
+    } finally { setCarregando(false); }
   }
 
   return (
@@ -31,9 +35,9 @@ export default function EsqueciSenhaPage() {
       <p className="mt-1 text-sm text-muted">Enviaremos um link para você criar uma nova senha.</p>
 
       {enviado ? (
-        <div className="mt-7 rounded-xl border border-success/30 bg-success/10 p-5 text-sm text-ink">
-          <p className="font-bold text-success">E-mail enviado!</p>
-          <p className="mt-1 text-muted">Confira sua caixa de entrada e o spam. O link expira em 1 hora.</p>
+        <div role="status" className="mt-7 rounded-xl border border-success/30 bg-success/10 p-5 text-sm text-ink">
+          <p className="font-bold text-success">Confira seu e-mail</p>
+          <p className="mt-1 text-muted">Se houver uma conta para este e-mail, você receberá um link. Confira a caixa de entrada e o spam e use o link mais recente antes que expire.</p>
           <Link href="/login" className="mt-4 inline-flex items-center gap-1 font-semibold text-primary hover:underline">
             <ArrowLeft size={15} /> Voltar para o login
           </Link>

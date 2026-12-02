@@ -6,7 +6,7 @@ import { CalendarDays, ChevronRight, Plus, Ticket, Users } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { GrupoCard } from "@/components/grupo-card";
 import { ListaEventos } from "@/components/eventos-lista";
-import { EmptyState, PageHeader, Spinner } from "@/components/ui";
+import { EmptyState, FalhaCarregamento, PageHeader, Spinner } from "@/components/ui";
 import { hojeISO, eventoEncerrado } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import type { EventoComGrupo, Grupo } from "@/lib/types";
@@ -23,20 +23,25 @@ export default function DashboardPage() {
   const { userId } = useAuth();
   const [dados, setDados] = useState<Dados | null>(null);
 
+  const [erroCarga, setErroCarga] = useState("");
+  const [tentativa, setTentativa] = useState(0);
+
   useEffect(() => {
     let ativo = true;
     (async () => {
       const supabase = createClient();
-      const [{ data: perfil }, { data: vinculos }] = await Promise.all([
+      const [perfilResposta, vinculosResposta] = await Promise.all([
         supabase.from("profiles").select("nome").eq("id", userId).maybeSingle(),
         supabase.from("grupo_membros").select("grupo_id, is_admin, grupos(*)").eq("usuario_id", userId).eq("status", "ativo"),
       ]);
+      if (perfilResposta.error || vinculosResposta.error) throw new Error("Falha ao carregar início");
+      const perfil = perfilResposta.data, vinculos = vinculosResposta.data;
       const grupos = ((vinculos ?? []) as unknown as { grupo_id: string; is_admin: boolean; grupos: Grupo | null }[])
         .map((v) => ({ ...(v.grupos as Grupo), admin: v.is_admin }))
         .filter((g) => g && g.id);
       const ids = grupos.map((g) => g.id);
 
-      const [{ data: eventosData }, { count: totalPresencas }, contagens] = await Promise.all([
+      const [eventosResposta, presencasResposta, contagens] = await Promise.all([
         ids.length
           ? supabase
               .from("eventos")
@@ -46,20 +51,23 @@ export default function DashboardPage() {
               .order("data_evento")
               .order("hora_evento")
               .limit(50)
-          : Promise.resolve({ data: [] }),
+          : Promise.resolve({ data: [], error: null }),
         supabase.from("presencas").select("id", { count: "exact", head: true }).eq("usuario_id", userId),
         Promise.all(
           grupos.map(async (g) => {
-            const { count } = await supabase
+            const { count, error } = await supabase
               .from("grupo_membros")
               .select("id", { count: "exact", head: true })
               .eq("grupo_id", g.id)
               .eq("status", "ativo");
+            if (error) throw error;
             return [g.id, count ?? 0] as const;
           }),
         ),
       ]);
 
+      if (eventosResposta.error || presencasResposta.error) throw new Error("Falha ao carregar eventos");
+      const eventosData = eventosResposta.data, totalPresencas = presencasResposta.count;
       if (!ativo) return;
       setDados({
         nome: perfil?.nome ?? "Participante",
@@ -68,9 +76,11 @@ export default function DashboardPage() {
         eventos: ((eventosData ?? []) as EventoComGrupo[]).filter((e) => !eventoEncerrado(e)).slice(0, 5),
         totalPresencas: totalPresencas ?? 0,
       });
-    })();
+    })().catch(() => { if (ativo) setErroCarga("Não foi possível carregar seu início. Verifique a conexão e tente novamente."); });
     return () => { ativo = false; };
-  }, [userId]);
+  }, [userId, tentativa]);
+
+  if (erroCarga) return <FalhaCarregamento mensagem={erroCarga} tentarNovamente={() => { setErroCarga(""); setTentativa((v) => v + 1); }} />;
 
   if (!dados) return <Spinner />;
   const primeiroNome = dados.nome.split(" ")[0];

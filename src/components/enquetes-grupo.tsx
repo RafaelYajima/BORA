@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BarChart3, Check, Clock, Lock, Plus, Trash2, Vote, X } from "lucide-react";
-import { Erro } from "@/components/ui";
+import { Erro, FalhaCarregamento, Spinner } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
 import type { Enquete } from "@/lib/types";
 
@@ -32,27 +32,35 @@ export function EnquetesGrupo({
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
 
+  const [erroCarga, setErroCarga] = useState("");
+  const [carregando, setCarregando] = useState(true);
+  const [tentativa, setTentativa] = useState(0);
+
   async function carregar() {
-    const { data } = await createClient()
+    const { data, error } = await createClient()
       .from("enquetes")
       .select(CAMPOS)
       .eq("grupo_id", grupoId)
       .order("criado_em", { ascending: false });
+    if (error) { setErroCarga("Não foi possível carregar as enquetes. Tente novamente."); return; }
+    setErroCarga("");
     setEnquetes((data ?? []) as unknown as Enquete[]);
   }
 
   useEffect(() => {
     let ativo = true;
-    createClient()
+    Promise.resolve(createClient()
       .from("enquetes")
       .select(CAMPOS)
       .eq("grupo_id", grupoId)
-      .order("criado_em", { ascending: false })
-      .then(({ data }) => {
-        if (ativo) setEnquetes((data ?? []) as unknown as Enquete[]);
-      });
+      .order("criado_em", { ascending: false }))
+      .then(({ data, error }) => {
+        if (error) throw error;
+        if (ativo) { setErroCarga(""); setEnquetes((data ?? []) as unknown as Enquete[]); }
+      }).catch(() => { if (ativo) setErroCarga("Não foi possível carregar as enquetes. Tente novamente."); })
+      .finally(() => { if (ativo) setCarregando(false); });
     return () => { ativo = false; };
-  }, [grupoId]);
+  }, [grupoId, tentativa]);
 
   function redefinirFormulario() {
     setTitulo("");
@@ -225,7 +233,9 @@ export function EnquetesGrupo({
         </form>
       )}
 
-      {enquetes.length === 0 && !criando && (
+      {carregando && <Spinner label="Carregando enquetes..." />}
+      {erroCarga && <FalhaCarregamento mensagem={erroCarga} tentarNovamente={() => { setErroCarga(""); setCarregando(true); setTentativa((v) => v + 1); }} />}
+      {!carregando && !erroCarga && enquetes.length === 0 && !criando && (
         <p className="text-sm text-muted">Nenhuma enquete por aqui. Crie uma para decidir o próximo encontro.</p>
       )}
 

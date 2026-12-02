@@ -48,29 +48,32 @@ export function ListaEventos({
   async function responder(evento: EventoComGrupo, status: "vou" | "nao_vou") {
     setErro("");
     setSalvando(evento.id);
-    const supabase = createClient();
-    const anterior = evento.presencas?.find((p) => p.usuario_id === usuarioId);
-    const { data, error } = anterior
-      ? await supabase
-          .from("presencas")
-          .update({ status })
-          .eq("id", anterior.id)
-          .select()
-          .single()
-      : await supabase
-          .from("presencas")
-          .insert({ evento_id: evento.id, usuario_id: usuarioId, status })
-          .select()
-          .single();
+    try {
+      const supabase = createClient();
+      const anterior = evento.presencas?.find((p) => p.usuario_id === usuarioId);
+      const { data, error } = anterior
+        ? await supabase
+            .from("presencas")
+            .update({ status })
+            .eq("id", anterior.id)
+            .select()
+            .single()
+        : await supabase
+            .from("presencas")
+            .insert({ evento_id: evento.id, usuario_id: usuarioId, status })
+            .select()
+            .single();
 
-    setSalvando(null);
-    if (error || !data) {
-      setErro(error?.message ?? "Não foi possível salvar sua resposta.");
-      return;
-    }
-    const resposta = data as Presenca;
-    setRespostas((atuais) => ({ ...atuais, [evento.id]: resposta }));
-    onAtualizar?.();
+      setSalvando(null);
+      if (error || !data) {
+        setErro(error?.message ?? "Não foi possível salvar sua resposta.");
+        return;
+      }
+      const resposta = data as Presenca;
+      setRespostas((atuais) => ({ ...atuais, [evento.id]: resposta }));
+      onAtualizar?.();
+    } catch { setErro("Não foi possível salvar sua resposta. Verifique a conexão e tente novamente."); }
+    finally { setSalvando(null); }
   }
 
   async function excluir(id: string) {

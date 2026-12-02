@@ -13,7 +13,8 @@
     "test:regressoes": "tsx scripts/testar-regressoes.tsx",
     "test:banco": "tsx scripts/testar-banco.ts",
     "test": "npm run gamificacao:testar && npm run test:regressoes && npm run test:banco",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build"
+    "check": "npm run lint && npm run typecheck && npm test && npm run build",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -28,6 +29,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^20",
