@@ -1,19 +1,32 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useState } from "react";
 import { Banknote, QrCode, Wallet } from "lucide-react";
-import type { FormasAceitas } from "@/lib/pagamentos";
+import { validarCamposPagamento, type CampoPagamento, type FormasAceitas } from "@/lib/pagamentos";
 
 export function PagamentoCampos(p: {
   cobrar: boolean; onCobrar: (v: boolean) => void;
   valor: string; onValor: (v: string) => void;
   forma: FormasAceitas; onForma: (v: FormasAceitas) => void;
   bloqueado?: boolean;
+  mostrarErros?: boolean;
   chave: string; onChave: (v: string) => void;
   recebedor: string; onRecebedor: (v: string) => void;
   cidade: string; onCidade: (v: string) => void;
 }) {
   const id = useId();
+  const [tocados, setTocados] = useState<Partial<Record<CampoPagamento, boolean>>>({});
+  const erros = validarCamposPagamento(p);
+  const erro = (campo: CampoPagamento) => (p.mostrarErros || tocados[campo]) ? erros[campo] : undefined;
+  const atributos = (campo: CampoPagamento) => ({
+    className: "input",
+    "data-pagamento-campo": campo,
+    "aria-required": true as const,
+    "aria-invalid": !!erro(campo),
+    "aria-describedby": `${id}-${campo}-ajuda${erro(campo) ? ` ${id}-${campo}-erro` : ""}`,
+    onBlur: () => setTocados((atuais) => ({ ...atuais, [campo]: true })),
+  });
+  const mensagem = (campo: CampoPagamento) => erro(campo) ? <p id={`${id}-${campo}-erro`} role="alert" className="mt-1 text-xs font-semibold text-danger">{erro(campo)}</p> : null;
   return <fieldset disabled={p.bloqueado} className="space-y-3 rounded-xl border border-line p-4 disabled:opacity-75">
     <legend className="px-1 font-semibold text-ink">Pagamento do evento</legend>
     <label className="flex items-center gap-2 text-sm font-semibold">
@@ -44,23 +57,29 @@ export function PagamentoCampos(p: {
       <div className="space-y-3">
         <div>
           <label className="label" htmlFor={`${id}-valor`}>Valor por participante (R$)</label>
-          <input id={`${id}-valor`} className="input" inputMode="decimal" placeholder="Ex: 25,00" required
+          <input id={`${id}-valor`} {...atributos("valor")} inputMode="decimal" placeholder="Ex: 25,00"
             maxLength={9} value={p.valor} onChange={(e) => p.onValor(e.target.value)} />
-          <p className="mt-1 text-xs text-muted">Use vírgula ou ponto para centavos, sem separador de milhar.</p>
+          {mensagem("valor")}
+          <p id={`${id}-valor-ajuda`} className="mt-1 text-xs text-muted">Use vírgula ou ponto para centavos, sem separador de milhar.</p>
         </div>
         {(p.forma !== "dinheiro") && <div className="space-y-3 rounded-lg bg-soft p-3">
           <div>
-            <label className="label" htmlFor="pix-chave">Chave PIX do recebedor</label>
-            <input id="pix-chave" className="input" autoComplete="off" required maxLength={77} value={p.chave} onChange={(e) => p.onChave(e.target.value)} />
-            <p className="mt-1 text-xs text-muted">CPF/CNPJ somente números, e-mail, chave aleatória ou telefone com +55 e DDD. A chave será visível aos membros ativos do grupo; prefira uma chave aleatória.</p>
+            <label className="label" htmlFor={`${id}-chave`}>Chave PIX do recebedor</label>
+            <input id={`${id}-chave`} {...atributos("chave")} autoComplete="off" maxLength={77} value={p.chave} onChange={(e) => p.onChave(e.target.value)} />
+            {mensagem("chave")}
+            <p id={`${id}-chave-ajuda`} className="mt-1 text-xs text-muted">CPF/CNPJ somente números, e-mail, chave aleatória ou telefone com +55 e DDD. A chave será visível aos membros ativos do grupo; prefira uma chave aleatória.</p>
           </div>
           <div>
-            <label className="label" htmlFor="pix-recebedor">Nome do recebedor (até 25 caracteres)</label>
-            <input id="pix-recebedor" className="input" required maxLength={25} value={p.recebedor} onChange={(e) => p.onRecebedor(e.target.value)} />
+            <label className="label" htmlFor={`${id}-recebedor`}>Nome do recebedor (até 25 caracteres)</label>
+            <input id={`${id}-recebedor`} {...atributos("recebedor")} maxLength={25} value={p.recebedor} onChange={(e) => p.onRecebedor(e.target.value)} />
+            {mensagem("recebedor")}
+            <span id={`${id}-recebedor-ajuda`} className="sr-only">Até 25 caracteres, convertido para letras sem acentos.</span>
           </div>
           <div>
-            <label className="label" htmlFor="pix-cidade">Cidade do recebedor (até 15 caracteres)</label>
-            <input id="pix-cidade" className="input" required maxLength={15} value={p.cidade} onChange={(e) => p.onCidade(e.target.value)} />
+            <label className="label" htmlFor={`${id}-cidade`}>Cidade do recebedor (até 15 caracteres)</label>
+            <input id={`${id}-cidade`} {...atributos("cidade")} maxLength={15} value={p.cidade} onChange={(e) => p.onCidade(e.target.value)} />
+            {mensagem("cidade")}
+            <span id={`${id}-cidade-ajuda`} className="sr-only">Até 15 caracteres, convertido para letras sem acentos.</span>
           </div>
           <p className="text-xs text-muted">O BORA gera QR e PIX Copia e Cola estáticos. O pagamento acontece no banco, sem confirmação automática. Nome e cidade serão convertidos para letras sem acentos.</p>
         </div>}

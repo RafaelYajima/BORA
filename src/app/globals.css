@@ -151,3 +151,10 @@ h1, h2, h3, h4, .font-display {
 @media (prefers-reduced-motion: reduce) { .pro-borda-pulso { animation: none; } }
 
 .dark[data-pro-tema]:not([data-pro-tema="padrao"]) .bg-primary { background-color: var(--pro-fill); }
+
+/* Erros de formulário continuam destacados mesmo com foco e tema PRO. */
+.input[aria-invalid="true"] {
+  border-color: var(--danger);
+  outline-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
+}

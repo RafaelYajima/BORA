@@ -33,6 +33,26 @@ export function chavePixValida(chave: string) {
   );
 }
 
+export type CampoPagamento = "valor" | "chave" | "recebedor" | "cidade";
+export type ErrosPagamento = Partial<Record<CampoPagamento, string>>;
+
+/** Validação por campo, com as mesmas normalizações do PIX Copia e Cola. */
+export function validarCamposPagamento(p: {
+  cobrar: boolean; bloqueado?: boolean; forma: FormasAceitas;
+  valor: string; chave: string; recebedor: string; cidade: string;
+}): ErrosPagamento {
+  const erros: ErrosPagamento = {};
+  if (!p.cobrar || p.bloqueado) return erros;
+  if (lerCentavos(p.valor) === null) erros.valor = "Informe um valor de R$ 0,01 a R$ 999.999,99, com até duas casas decimais e sem separador de milhar.";
+  if (p.forma !== "dinheiro") {
+    if (!chavePixValida(p.chave.trim())) erros.chave = "Chave PIX inválida. Use CPF (11 dígitos), CNPJ (14 dígitos), e-mail, chave aleatória ou telefone com +55 e DDD.";
+    const nome = textoPix(p.recebedor), cidade = textoPix(p.cidade);
+    if (!nome || nome.length > 25) erros.recebedor = "Informe o nome do recebedor com letras ou números, até 25 caracteres.";
+    if (!cidade || cidade.length > 15) erros.cidade = "Informe a cidade do recebedor com letras ou números, até 15 caracteres.";
+  }
+  return erros;
+}
+
 export function crc16Pix(texto: string) {
   let crc = 0xffff;
   for (const byte of new TextEncoder().encode(texto)) {

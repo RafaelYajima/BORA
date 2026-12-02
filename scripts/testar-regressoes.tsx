@@ -8,7 +8,7 @@ import { destinoInterno } from "../src/lib/navegacao";
 import { textoPopup } from "../src/lib/mapa-texto";
 import { calcularPontuacao, rankingPorResumo } from "../src/lib/pontuacao";
 import { endpointPushPermitido, escaparHtml } from "../supabase/functions/_shared/push";
-import { crc16Pix, gerarPixCopiaCola, lerCentavos, chavePixValida, formasAceitas, type FormasAceitas, type FormaPagamento } from "../src/lib/pagamentos";
+import { validarCamposPagamento, crc16Pix, gerarPixCopiaCola, lerCentavos, chavePixValida, formasAceitas, type FormasAceitas, type FormaPagamento } from "../src/lib/pagamentos";
 import { avisoPro, diasRestantesPro, mesesPro, medalhaPro, proVigente, PRECOS_PRO } from "../src/lib/pro";
 import { validarMidiaPro } from "../src/lib/pro-media";
 import { Avatar } from "../src/components/ui";
@@ -142,19 +142,51 @@ async function main() {
       await act(async()=>{radios().find(r=>r.value===valor)!.click();});
       assert.equal(radios().filter(r=>r.checked).length,1);
       assert.equal(radios().find(r=>r.checked)?.value,valor);
-      assert.equal(!!dom.window.document.getElementById("pix-chave"),valor!=="dinheiro");
+      assert.equal(!!dom.window.document.querySelector('[data-pagamento-campo="chave"]'),valor!=="dinheiro");
       const indicador=dom.window.document.querySelector('span[aria-hidden="true"]');
       assert.ok(indicador?.className.includes(valor==="ambos" ? "translate-x-[200%]" : valor==="dinheiro" ? "translate-x-full" : "translate-x-0"));
     }
     await act(async()=>{rootCampos.render(createElement(CamposTeste,{key:"ambos",inicial:"ambos"}));});
     assert.deepEqual(radios().map(r=>r.checked),[false,false,true]);
-    assert.ok(dom.window.document.getElementById("pix-chave"));
+    assert.ok(dom.window.document.querySelector('[data-pagamento-campo="chave"]'));
     await act(async()=>{rootCampos.render(createElement(CamposTeste,{key:"bloqueado",bloqueado:true,inicial:"ambos"}));});
     assert.ok(radios().every(r=>r.matches(":disabled")));
     await act(async()=>{radios()[0].click();});
     assert.deepEqual(radios().map(r=>r.checked),[false,false,true]);
     console.log("OK organizador escolhe PIX/dinheiro/ambos, campos PIX e bloqueio preservados");
   } finally { await act(async()=>{rootCampos.unmount();}); }
+
+  const pagamentoValido = { cobrar: true, forma: "pix" as FormasAceitas, valor: "10", chave: "recebedor@example.test", recebedor: "Rafael", cidade: "Araçatuba" };
+  assert.deepEqual(validarCamposPagamento(pagamentoValido), {});
+  assert.deepEqual(Object.keys(validarCamposPagamento({ ...pagamentoValido, chave: "1".repeat(26) })), ["chave"]);
+  assert.deepEqual(Object.keys(validarCamposPagamento({ ...pagamentoValido, valor: "0", chave: "", recebedor: "💰", cidade: " ".repeat(4) })), ["valor", "chave", "recebedor", "cidade"]);
+  assert.deepEqual(Object.keys(validarCamposPagamento({ ...pagamentoValido, recebedor: "A".repeat(26), cidade: "A".repeat(16) })), ["recebedor", "cidade"]);
+  assert.deepEqual(validarCamposPagamento({ ...pagamentoValido, forma: "dinheiro", chave: "", recebedor: "", cidade: "" }), {});
+  assert.deepEqual(validarCamposPagamento({ ...pagamentoValido, cobrar: false, valor: "", chave: "" }), {});
+  assert.deepEqual(validarCamposPagamento({ ...pagamentoValido, bloqueado: true, valor: "", chave: "" }), {});
+  const rootErros = createRoot(dom.window.document.getElementById("root")!);
+  const renderCampos = (alteracoes: Partial<typeof pagamentoValido>, mostrarErros = true) => rootErros.render(createElement(PagamentoCampos, {
+    ...pagamentoValido, ...alteracoes, mostrarErros,
+    onCobrar: () => {}, onValor: () => {}, onForma: () => {}, onChave: () => {}, onRecebedor: () => {}, onCidade: () => {},
+  }));
+  try {
+    await act(async () => { renderCampos({ chave: "1".repeat(26) }, false); });
+    assert.equal(dom.window.document.querySelectorAll('[aria-invalid="true"]').length, 0);
+    const chaveInput = dom.window.document.querySelector<HTMLInputElement>('[data-pagamento-campo="chave"]')!;
+    await act(async () => { chaveInput.dispatchEvent(new dom.window.FocusEvent("focusout", { bubbles: true })); });
+    assert.equal(chaveInput.getAttribute("aria-invalid"), "true");
+    assert.match(dom.window.document.getElementById(chaveInput.getAttribute("aria-describedby")!.split(" ").at(-1)!)!.textContent!, /Chave PIX inválida/);
+    await act(async () => { renderCampos({ valor: "0", chave: "", recebedor: "💰", cidade: "" }); });
+    assert.equal(dom.window.document.querySelectorAll('[aria-invalid="true"]').length, 4);
+    assert.equal(dom.window.document.querySelectorAll('[role="alert"]').length, 4);
+    await act(async () => { renderCampos({}); });
+    assert.equal(dom.window.document.querySelectorAll('[aria-invalid="true"]').length, 0);
+    assert.equal(dom.window.document.querySelectorAll('[role="alert"]').length, 0);
+    await act(async () => { renderCampos({ forma: "dinheiro", chave: "" }); });
+    assert.equal(dom.window.document.querySelector('[data-pagamento-campo="chave"]'), null);
+    assert.equal(dom.window.document.querySelectorAll('[role="alert"]').length, 0);
+    console.log("OK erros de pagamento por campo: chave da captura, múltiplos erros, blur, correção e dinheiro sem PIX");
+  } finally { await act(async () => { rootErros.unmount(); }); }
 
   const agoraPro=Date.parse("2026-11-29T12:00:00Z");
   assert.equal(PRECOS_PRO.mensal,1000);assert.equal(PRECOS_PRO.anual,10000);

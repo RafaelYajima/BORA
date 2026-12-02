@@ -28,7 +28,7 @@ import {
 } from "@/lib/geocodificacao";
 import { hojeISO, inicioEvento } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
-import { gerarPixCopiaCola, lerCentavos, textoPix, formasAceitas, type FormasAceitas } from "@/lib/pagamentos";
+import { validarCamposPagamento, lerCentavos, textoPix, formasAceitas, type FormasAceitas } from "@/lib/pagamentos";
 import { PagamentoCampos } from "@/components/pagamento-campos";
 import type { Evento, Grupo, EventoPagamentoConfig } from "@/lib/types";
 
@@ -58,6 +58,7 @@ export function EventoForm({
   pagamentoBloqueado?: boolean;
 }) {
   const router = useRouter();
+  const [mostrarErrosPagamento, setMostrarErrosPagamento] = useState(false);
   const [cobrar, setCobrar] = useState(!!pagamento);
   const [valor, setValor] = useState(pagamento ? (pagamento.valor_centavos / 100).toFixed(2).replace(".", ",") : "");
   const [formaPagamento, setFormaPagamento] = useState<FormasAceitas>(
@@ -307,6 +308,13 @@ export function EventoForm({
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
     setErro("");
+    setMostrarErrosPagamento(true);
+    const errosPagamento = validarCamposPagamento({ cobrar, bloqueado: pagamentoBloqueado, forma: formaPagamento, valor, chave, recebedor, cidade: cidadePix });
+    const primeiroCampo = Object.keys(errosPagamento)[0];
+    if (primeiroCampo) {
+      e.currentTarget.querySelector<HTMLInputElement>(`[data-pagamento-campo="${primeiroCampo}"]`)?.focus();
+      return;
+    }
     const horaCompleta = hora.length === 5 ? `${hora}:00` : hora;
     const alterouDataHora = !evento
       || data !== evento.data_evento
@@ -332,17 +340,10 @@ export function EventoForm({
         pix_nome: pagamento.pix_nome, pix_cidade: pagamento.pix_cidade };
     } else if (cobrar) {
       const pix = formaPagamento !== "dinheiro";
-      const centavos = lerCentavos(valor);
-      if (!centavos || !formaPagamento) {
-        setErro("Informe um valor de R$ 0,01 a R$ 999.999,99 e escolha PIX, dinheiro ou ambos.");
-        return;
-      }
+      // A validação por campo acima já garante valor válido.
+      const centavos = lerCentavos(valor)!;
       config = { valor_centavos: centavos, ...formasAceitas(formaPagamento),
         pix_chave: pix ? chave.trim() : null, pix_nome: pix ? textoPix(recebedor) : null, pix_cidade: pix ? textoPix(cidadePix) : null };
-      if (pix) {
-        try { gerarPixCopiaCola(config); }
-        catch (e) { setErro(e instanceof Error ? e.message : "Dados PIX inválidos."); return; }
-      }
     }
     setSalvando(true);
     const dados = {
@@ -572,7 +573,7 @@ export function EventoForm({
             <span className="block text-xs text-muted">Só aparece para outras pessoas se o grupo também estiver marcado como público e o evento tiver um ponto no mapa.</span>
           </span>
         </label>
-        <PagamentoCampos cobrar={cobrar} onCobrar={setCobrar} valor={valor} onValor={setValor}
+        <PagamentoCampos mostrarErros={mostrarErrosPagamento} cobrar={cobrar} onCobrar={setCobrar} valor={valor} onValor={setValor}
           forma={formaPagamento} onForma={setFormaPagamento} bloqueado={pagamentoBloqueado}
           chave={chave} onChave={setChave} recebedor={recebedor} onRecebedor={setRecebedor}
           cidade={cidadePix} onCidade={setCidadePix} />
