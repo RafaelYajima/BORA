@@ -131,6 +131,12 @@ Página `/pro` com botão ao lado do avatar no header, valores de apresentação
 ### Revisão de fluxos no navegador
 
 - `npx playwright install --with-deps chromium` (primeira execução)
-- `npm run test:browser` — 17 cenários em desktop e mobile (34 execuções), com API **simulada**, sem contas ou dados reais. O Playwright inicia o app com URL/chave fictícias e bloqueia acessos externos nos cenários.
+- `npm run test:browser` — 18 cenários em desktop e mobile (36 execuções), com API **simulada**, sem contas ou dados reais. O Playwright inicia o app com URL/chave fictícias e bloqueia acessos externos nos cenários.
 - Esses testes rodam no job `browser-ui`, separado de `npm run check`. Traces e capturas de falha ficam como artefato do CI por 7 dias (fixtures fictícias; não apontar os testes para produção).
 - Diagnóstico, correções, evidências e pendências para teste integrado real: [revisão de fechamento da primeira etapa](docs/revisao-primeira-etapa.md).
+
+### Página do grupo
+
+A entrada do grupo abre em **Eventos**, com cartões compactos (nome, resumo e data/horário). Clique em **Ver detalhes** para acessar presença, local, compartilhamento, itens, pagamento, banner, check-in e lembretes conforme as permissões e o período do evento. O histórico mantém acesso aos pagamentos, sem reabrir RSVP/edição.
+
+**Mural**, **Enquetes**, **Pessoas** e **Atividade** ficam em seções próprias. Missões/ranking estão em Atividade; membros/convite em Pessoas. As seções e os detalhes carregam seus recursos na primeira abertura e preservam o estado ao recolher/trocar de seção na mesma página. Dashboard e agenda continuam no formato anterior.

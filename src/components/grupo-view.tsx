@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { CalendarPlus, Check, Copy, Eye, EyeOff, MessageCircle, Pencil, RefreshCw, Share2, Shield, Trash2, UserMinus, UserPlus, Users } from "lucide-react";
+import { CalendarDays, CalendarPlus, Check, ChevronDown, Copy, Eye, EyeOff, MessageCircle, Pencil, RefreshCw, Share2, Shield, Trash2, Trophy, Vote, UserMinus, UserPlus, Users } from "lucide-react";
 import { ProBanner } from "@/components/pro-banner";
 import { ChatGrupo } from "@/components/chat";
 import { EnquetesGrupo } from "@/components/enquetes-grupo";
@@ -49,6 +49,12 @@ export function GrupoView({
   const [erro, setErro] = useState("");
   const membros = membrosIniciais;
   const perfis = perfisIniciais;
+  const [secao, setSecao] = useState("eventos");
+  const [visitadas, setVisitadas] = useState<Record<string, boolean>>({ eventos: true });
+  function abrirSecao(id: string) {
+    setSecao(id);
+    setVisitadas((atuais) => ({ ...atuais, [id]: true }));
+  }
   const [aba, setAba] = useState<"proximos" | "historico">("proximos");
 
   const proximos = eventos.filter((e) => !eventoEncerrado(e));
@@ -153,6 +159,7 @@ export function GrupoView({
 
   return (
     <>
+      <div className="[&>header]:mb-5">
       <PageHeader
         titulo={grupo.nome}
         subtitulo={grupo.descricao ?? "Grupo sem descrição"}
@@ -163,15 +170,19 @@ export function GrupoView({
               {mostrarCodigo ? <EyeOff size={16} /> : <Eye size={16} />} Código
             </button>
             {admin && (
-              <>
-                <Link href={`/grupos/${grupo.id}/editar`} className="btn-secondary"><Pencil size={16} /> Editar</Link>
-                <button onClick={excluirGrupo} className="btn-danger"><Trash2 size={16} /> Excluir</button>
-              </>
+              <details className="relative">
+                <summary className="btn-secondary cursor-pointer list-none [&::-webkit-details-marker]:hidden"><Pencil size={16} /> Gerenciar <ChevronDown size={14} /></summary>
+                <div className="absolute right-0 z-20 mt-2 w-48 space-y-1 rounded-xl border border-line bg-surface p-2 shadow-lg">
+                  <Link href={`/grupos/${grupo.id}/editar`} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-ink hover:bg-soft"><Pencil size={15} /> Editar grupo</Link>
+                  <button onClick={excluirGrupo} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-danger hover:bg-danger/10"><Trash2 size={15} /> Excluir grupo</button>
+                </div>
+              </details>
             )}
             {!admin && <button onClick={sair} className="btn-danger">Sair do grupo</button>}
           </>
         }
       />
+      </div>
 
       <ProBanner grupoId={grupo.id} podeEditar={admin} />
       {mostrarCodigo && (
@@ -192,53 +203,53 @@ export function GrupoView({
 
       {erro && <div className="mb-5"><Erro mensagem={erro} /></div>}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="space-y-6">
-          <section>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex gap-1 rounded-xl bg-soft p-1">
-                <button onClick={() => setAba("proximos")} className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${aba === "proximos" ? "bg-surface text-primary shadow-sm" : "text-muted"}`}>
-                  Próximos <span className="ml-1 text-xs">({proximos.length})</span>
-                </button>
-                <button onClick={() => setAba("historico")} className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${aba === "historico" ? "bg-surface text-primary shadow-sm" : "text-muted"}`}>
-                  Histórico <span className="ml-1 text-xs">({historico.length})</span>
-                </button>
-              </div>
-              <Link href={`/grupos/${grupo.id}/eventos/novo`} className="btn-primary"><CalendarPlus size={16} /> Novo evento</Link>
-            </div>
-            <ListaEventos
-              key={`${aba}-${eventos.length}`}
-              eventos={aba === "proximos" ? proximos : historico}
-              usuarioId={usuarioId}
-              podeGerenciar={admin}
-              historico={aba === "historico"}
-              onAtualizar={onRecarregar}
-              mensagemVazia={aba === "proximos" ? "Nenhum evento próximo. Que tal agendar um?" : "Nenhum evento antigo por aqui."}
-            />
-          </section>
+      <nav aria-label="Seções do grupo" className="mb-6 grid grid-cols-5 gap-1 rounded-2xl border border-line bg-surface p-1.5">
+        {[
+          { id: "eventos", nome: "Eventos", icone: CalendarDays, total: proximos.length },
+          { id: "mural", nome: "Mural", icone: MessageCircle },
+          { id: "enquetes", nome: "Enquetes", icone: Vote },
+          { id: "pessoas", nome: "Pessoas", icone: Users, total: ativos.length },
+          { id: "atividade", nome: "Atividade", icone: Trophy },
+        ].map(({ id, nome, icone: Icone, total }) => <button key={id} id={`grupo-secao-${id}`} type="button"
+          aria-pressed={secao === id} aria-controls={`grupo-painel-${id}`} onClick={() => abrirSecao(id)}
+          className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2.5 text-[11px] font-semibold sm:flex-row sm:gap-1.5 sm:px-2 sm:py-3 transition-colors focus-visible:outline-2 focus-visible:outline-primary sm:text-sm ${secao === id ? "bg-primary/10 text-primary" : "text-muted hover:bg-soft hover:text-ink"}`}>
+          <Icone size={16} className="shrink-0" aria-hidden="true" />{nome}
+          {total !== undefined && <span className="hidden rounded-md bg-soft px-1.5 py-0.5 text-[10px] sm:inline">{total}</span>}
+        </button>)}
+      </nav>
 
-          <EnquetesGrupo grupoId={grupo.id} usuarioId={usuarioId} isAdmin={admin} />
-
-          <ChatGrupo
-            key={`chat-${grupo.id}-${mensagens.length}`}
-            grupoId={grupo.id}
-            usuarioId={usuarioId}
-            perfis={perfis}
-            mensagens={mensagens}
-            podeEnviar={admin || !grupo.chat_restrito}
-            onAtualizar={onRecarregar}
-          />
+      <section id="grupo-painel-eventos" aria-labelledby="grupo-secao-eventos" hidden={secao !== "eventos"}>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="section-title">Encontros do grupo</h2><p className="mt-1 hidden text-sm text-muted sm:block">Escolha um evento para ver os detalhes e participar.</p></div>
+          <Link href={`/grupos/${grupo.id}/eventos/novo`} className="btn-primary px-3 text-xs sm:px-4 sm:text-sm"><CalendarPlus size={16} /> Novo evento</Link>
         </div>
+        <div className="mb-4 inline-flex gap-1 rounded-xl bg-soft p-1" role="group" aria-label="Período dos eventos">
+          <button type="button" aria-pressed={aba === "proximos"} onClick={() => setAba("proximos")} className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${aba === "proximos" ? "bg-surface text-primary shadow-sm" : "text-muted"}`}>Próximos ({proximos.length})</button>
+          <button type="button" aria-pressed={aba === "historico"} onClick={() => setAba("historico")} className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${aba === "historico" ? "bg-surface text-primary shadow-sm" : "text-muted"}`}>Histórico ({historico.length})</button>
+        </div>
+        <ListaEventos key={aba} eventos={aba === "proximos" ? proximos : historico} usuarioId={usuarioId}
+          podeGerenciar={admin} historico={aba === "historico"} recolhivel onAtualizar={onRecarregar}
+          mensagemVazia={aba === "proximos" ? "Nenhum evento próximo. Que tal agendar um?" : "Nenhum evento antigo por aqui."} />
+      </section>
 
-        <aside className="space-y-4">
-          <MissaoAdaptativa
-            grupoId={grupo.id}
-            sinais={sinais}
-            onRecarregar={onRecarregar}
-          />
-
-          <RankingGrupo ranking={ranking} perfis={perfis} usuarioId={usuarioId} />
-
+      <section id="grupo-painel-mural" aria-labelledby="grupo-secao-mural" hidden={secao !== "mural"}>
+        {visitadas.mural && <ChatGrupo key={`chat-${grupo.id}`} grupoId={grupo.id} usuarioId={usuarioId}
+          perfis={perfis} mensagens={mensagens} podeEnviar={admin || !grupo.chat_restrito} onAtualizar={onRecarregar} />}
+      </section>
+      <section id="grupo-painel-enquetes" aria-labelledby="grupo-secao-enquetes" hidden={secao !== "enquetes"}>
+        {visitadas.enquetes && <EnquetesGrupo grupoId={grupo.id} usuarioId={usuarioId} isAdmin={admin} />}
+      </section>
+      <section id="grupo-painel-atividade" aria-labelledby="grupo-secao-atividade" hidden={secao !== "atividade"}>
+        {visitadas.atividade && <>
+          <div className="mb-5"><h2 className="section-title">Sua participação conta</h2><p className="mt-1 text-sm text-muted">Acompanhe missões, conquistas e o ranking do grupo.</p></div>
+          <div className="grid items-start gap-5 lg:grid-cols-2">
+            <MissaoAdaptativa grupoId={grupo.id} sinais={sinais} onRecarregar={onRecarregar} />
+            <RankingGrupo ranking={ranking} perfis={perfis} usuarioId={usuarioId} />
+          </div>
+        </>}
+      </section>
+      <section id="grupo-painel-pessoas" aria-labelledby="grupo-secao-pessoas" hidden={secao !== "pessoas"}>
+        {visitadas.pessoas && <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           <section className="card p-5">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="section-title">Participantes</h3>
@@ -297,8 +308,8 @@ export function GrupoView({
               <Check size={15} /> Ver código de convite
             </button>
           </div>
-        </aside>
-      </div>
+        </div>}
+      </section>
     </>
   );
 }

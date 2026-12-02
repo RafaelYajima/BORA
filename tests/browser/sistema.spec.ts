@@ -7,12 +7,12 @@ const eventoId = "33333333-3333-4333-8333-333333333333";
 const perfil = { id: usuarioId, nome: "Rafael Teste", tag: "#TESTE", foto: null, criado_em: "2026-01-01T12:00:00Z" };
 const grupo = { id: grupoId, nome: "Grupo de teste", codigo: "ABC123", criador_id: usuarioId, descricao: "Somente fixture", publico: false, chat_restrito: false, criado_em: perfil.criado_em };
 const usuario = { id: usuarioId, email: "teste@example.test", aud: "authenticated", role: "authenticated", user_metadata: { nome: perfil.nome }, app_metadata: {}, created_at: perfil.criado_em };
-const evento = { id: eventoId, grupo_id: grupoId, criador_id: usuarioId, nome: "Encontro de teste", descricao: null, data_evento: "2099-12-31", hora_evento: "19:00:00", local_evento: null, latitude: null, longitude: null, publico: false, criado_em: perfil.criado_em, grupos: grupo, presencas: [] };
+const evento = { id: eventoId, grupo_id: grupoId, criador_id: usuarioId, nome: "Encontro de teste", descricao: "Um encontro para reunir a turma, conversar e combinar os próximos planos. Traga suas ideias e confira os detalhes antes de participar.", data_evento: "2099-12-31", hora_evento: "19:00:00", local_evento: null, latitude: null, longitude: null, publico: false, criado_em: perfil.criado_em, grupos: grupo, presencas: [] };
 
-type Api = { falhar: Set<string>; chamadas: string[]; autenticado: boolean; comGrupos: boolean; comEventos: boolean; confirmarEmail: boolean; acessoPro: boolean; senhaFalha: boolean };
+type Api = { falhar: Set<string>; chamadas: string[]; autenticado: boolean; comGrupos: boolean; comEventos: boolean; comHistorico: boolean; confirmarEmail: boolean; acessoPro: boolean; senhaFalha: boolean };
 const test = base.extend<{ api: Api }>({
   api: async ({ page }, disponibilizar) => {
-    const api: Api = { falhar: new Set(), chamadas: [], autenticado: true, comGrupos: false, comEventos: false, confirmarEmail: false, acessoPro: false, senhaFalha: false };
+    const api: Api = { falhar: new Set(), chamadas: [], autenticado: true, comGrupos: false, comEventos: false, comHistorico: false, confirmarEmail: false, acessoPro: false, senhaFalha: false };
     const erros: string[] = [];
     page.on("pageerror", (e) => erros.push(e.message));
     await page.addInitScript(({ usuario }) => {
@@ -54,7 +54,7 @@ const test = base.extend<{ api: Api }>({
       if (tabela === "profiles") dados = [perfil];
       if (tabela === "grupos") dados = [grupo];
       if (tabela === "grupo_membros") dados = api.comGrupos || url.searchParams.has("grupo_id") ? [{ id: "membro", grupo_id: grupoId, usuario_id: usuarioId, is_admin: true, status: "ativo", grupos: grupo, profiles: perfil }] : [];
-      if (tabela === "eventos") dados = api.comEventos ? [evento] : [];
+      if (tabela === "eventos") dados = [...(api.comEventos ? [evento] : []), ...(api.comHistorico ? [{ ...evento, id: "55555555-5555-4555-8555-555555555555", nome: "Encontro passado", data_evento: "2020-01-01" }] : [])];
       if (tabela === "pro_acessos" && api.acessoPro) dados = [{ inicio: "2026-01-01T12:00:00Z", fim: "2099-12-31T23:59:00Z", sequencia_desde: "2026-01-01T12:00:00Z", ciclo: "anual" }];
       return responder(unico ? dados[0] ?? null : dados);
     });
@@ -189,6 +189,7 @@ test("grupo com evento: navegação e confirmação de presença sem pagamento a
   await page.goto(`/grupos/${grupoId}`);
   await expect(page.getByRole("heading", { name: "Grupo de teste", exact: true })).toBeVisible();
   await expect(page.getByText("Encontro de teste", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Ver detalhes de Encontro de teste", exact: true }).click();
   await page.getByRole("button", { name: /Vou/, exact: true }).click();
   await expect(page.getByRole("button", { name: "Você vai!", exact: true })).toBeEnabled();
   expect(api.chamadas.some((c) => c === "POST /rest/v1/presencas")).toBe(true);
@@ -234,6 +235,7 @@ test("redefinição de senha: confirmação incorreta é local, erro do servidor
 test("enquetes: erro de leitura não é lista vazia; retry mantém o restante do grupo", async ({ page, api }) => {
   api.comGrupos = true; api.falhar.add("enquetes");
   await page.goto(`/grupos/${grupoId}`);
+  await page.getByRole("button", { name: "Enquetes", exact: true }).click();
   await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)')).toContainText("Não foi possível carregar as enquetes");
   await expect(page.getByText("Nenhuma enquete por aqui.", { exact: false })).toHaveCount(0);
   api.falhar.clear();
@@ -266,4 +268,61 @@ test("evento: horário passado de hoje aponta para o campo de horário", async (
   await expect(page.getByLabel("Horário *", { exact: true })).toHaveAttribute("aria-invalid", "true");
   await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)')).toContainText("Escolha um horário futuro");
   expect(api.chamadas.some((c) => c.includes("salvar_evento_com_pagamento"))).toBe(false);
+});
+
+
+test("grupo limpo: eventos compactos, detalhes sob demanda e seções independentes", async ({ page, api }, testInfo) => {
+  api.comGrupos = true; api.comEventos = true; api.comHistorico = true;
+  await page.goto(`/grupos/${grupoId}`);
+  const cartao = page.getByRole("article", { name: "Encontro de teste", exact: true });
+  const abrir = cartao.getByRole("button", { name: "Ver detalhes de Encontro de teste", exact: true });
+  await page.getByText("Gerenciar", { exact: true }).click();
+  await expect(page.getByRole("link", { name: "Editar grupo", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Excluir grupo", exact: true })).toBeVisible();
+  await page.getByText("Gerenciar", { exact: true }).click();
+  await expect(abrir).toHaveAttribute("aria-expanded", "false");
+  await expect(abrir.getByText(evento.descricao, { exact: true })).toHaveClass(/line-clamp-2/);
+  await expect(cartao.getByRole("button", { name: "Vou!", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Participantes", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Ranking do grupo", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Mensagem para o grupo" })).toHaveCount(0);
+  expect(api.chamadas.some((c) => c.includes("obter_token_checkin"))).toBe(false);
+  expect(api.chamadas.some((c) => c.includes("/rest/v1/enquetes"))).toBe(false);
+  await semOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath("grupo-inicial.png"), fullPage: true });
+  // O cartão inteiro é um botão nativo, acionável também pelo teclado.
+  await abrir.focus(); await page.keyboard.press("Enter");
+  await expect(cartao.getByRole("button", { name: "Recolher Encontro de teste", exact: true })).toHaveAttribute("aria-expanded", "true");
+  await expect(cartao.getByRole("button", { name: "Vou!", exact: true })).toBeVisible();
+  await expect(cartao.getByRole("button", { name: "Pagamento do evento", exact: true })).toBeVisible();
+  await expect(cartao.getByRole("link", { name: "Editar evento", exact: true })).toBeVisible();
+  await expect(cartao.getByRole("button", { name: "Gerar novo QR", exact: true })).toBeVisible();
+  const consultasToken = api.chamadas.filter((c) => c.includes("obter_token_checkin")).length;
+  await cartao.getByRole("button", { name: "Recolher Encontro de teste", exact: true }).click();
+  await expect(cartao.getByRole("button", { name: "Vou!", exact: true })).toBeHidden();
+  await abrir.click();
+  await expect(cartao.getByRole("button", { name: "Vou!", exact: true })).toBeVisible();
+  expect(api.chamadas.filter((c) => c.includes("obter_token_checkin")).length).toBe(consultasToken);
+  const secoes = page.getByRole("navigation", { name: "Seções do grupo" });
+  await secoes.getByRole("button", { name: /Mural/ }).click();
+  const texto = page.getByRole("textbox", { name: "Mensagem para o grupo" });
+  await texto.fill("Rascunho que deve ser preservado");
+  await expect(cartao).toBeHidden();
+  await secoes.getByRole("button", { name: /Pessoas/ }).click();
+  await expect(page.getByRole("heading", { name: "Participantes", exact: true })).toBeVisible();
+  await expect(texto).toBeHidden();
+  await secoes.getByRole("button", { name: /Atividade/ }).click();
+  await expect(page.getByRole("heading", { name: "Ranking do grupo", exact: true })).toBeVisible();
+  await secoes.getByRole("button", { name: /Mural/ }).click();
+  await expect(texto).toHaveValue("Rascunho que deve ser preservado");
+  await secoes.getByRole("button", { name: /Eventos/ }).click();
+  await page.getByRole("button", { name: /Histórico/ }).click();
+  await expect(page.getByText("Encontro passado", { exact: true })).toBeVisible();
+  await expect(cartao).toHaveCount(0);
+  const passado = page.getByRole("article", { name: "Encontro passado", exact: true });
+  await passado.getByRole("button", { name: "Ver detalhes de Encontro passado" }).click();
+  await expect(passado.getByRole("button", { name: "Pagamento do evento", exact: true })).toBeVisible();
+  await expect(passado.getByRole("button", { name: "Vou!", exact: true })).toHaveCount(0);
+  await expect(passado.getByRole("link", { name: "Editar evento", exact: true })).toHaveCount(0);
+  await semOverflow(page);
 });

@@ -118,3 +118,9 @@ Projeto BORA2.0 (`prkvntobbkxjyefcvloe`):
 ## Parecer
 
 As falhas encontradas dentro dos cenários exercitados foram corrigidas e possuem cobertura automatizada. **Não foi identificado um bloqueio novo nos testes concluídos**, mas a falta de implantação da `0015` é um bloqueio conhecido para publicar o frontend PRO com benefícios operacionais. Aprovação final integrada depende da homologação real acima; os testes desta revisão não devem ser apresentados como prova de E2E completo em produção.
+
+## Evolução posterior: organização da página do grupo
+
+A página do grupo foi separada em Eventos, Mural, Enquetes, Pessoas e Atividade, sem remover funcionalidades. Eventos abrem como cartões compactos e expansíveis, inclusive no histórico. Recursos do cartão são montados só na primeira abertura, evitando consultar/gerar QR antes de abrir; recolher preserva formulários já abertos. Seções visitadas também preservam o rascunho do mural ao navegar entre elas. Editar/excluir grupo ficam em Gerenciar.
+
+A suíte de navegador passou a ter **18 cenários / 36 execuções desktop-mobile**. O cenário adicional verifica tela inicial sem detalhes, abertura pelo teclado, fechamento/reabertura sem nova consulta de token, presença/pagamento/edição/QR nos detalhes, seções isoladas, preservação de rascunho, histórico com pagamento mas sem RSVP/edição e ausência de overflow horizontal. Somente o grupo usa o novo modo compacto; agenda e dashboard mantêm a apresentação expandida. Nenhuma mudança de schema ou de permissões foi necessária.
