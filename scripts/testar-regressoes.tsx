@@ -8,7 +8,10 @@ import { destinoInterno } from "../src/lib/navegacao";
 import { textoPopup } from "../src/lib/mapa-texto";
 import { calcularPontuacao, rankingPorResumo } from "../src/lib/pontuacao";
 import { endpointPushPermitido, escaparHtml } from "../supabase/functions/_shared/push";
-import { crc16Pix, gerarPixCopiaCola, lerCentavos, chavePixValida, formasAceitas, type FormasAceitas, type FormaPagamento } from "../src/lib/pagamentos";
+import { validarCamposPagamento, crc16Pix, gerarPixCopiaCola, lerCentavos, chavePixValida, formasAceitas, type FormasAceitas, type FormaPagamento } from "../src/lib/pagamentos";
+import { avisoPro, diasRestantesPro, mesesPro, medalhaPro, proVigente, PRECOS_PRO } from "../src/lib/pro";
+import { validarMidiaPro } from "../src/lib/pro-media";
+import { Avatar } from "../src/components/ui";
 import { PagamentoCampos } from "../src/components/pagamento-campos";
 import { PagamentoEvento } from "../src/components/pagamento-evento";
 import { createClient } from "../src/lib/supabase/client";
@@ -139,19 +142,92 @@ async function main() {
       await act(async()=>{radios().find(r=>r.value===valor)!.click();});
       assert.equal(radios().filter(r=>r.checked).length,1);
       assert.equal(radios().find(r=>r.checked)?.value,valor);
-      assert.equal(!!dom.window.document.getElementById("pix-chave"),valor!=="dinheiro");
+      assert.equal(!!dom.window.document.querySelector('[data-pagamento-campo="chave"]'),valor!=="dinheiro");
       const indicador=dom.window.document.querySelector('span[aria-hidden="true"]');
       assert.ok(indicador?.className.includes(valor==="ambos" ? "translate-x-[200%]" : valor==="dinheiro" ? "translate-x-full" : "translate-x-0"));
     }
     await act(async()=>{rootCampos.render(createElement(CamposTeste,{key:"ambos",inicial:"ambos"}));});
     assert.deepEqual(radios().map(r=>r.checked),[false,false,true]);
-    assert.ok(dom.window.document.getElementById("pix-chave"));
+    assert.ok(dom.window.document.querySelector('[data-pagamento-campo="chave"]'));
     await act(async()=>{rootCampos.render(createElement(CamposTeste,{key:"bloqueado",bloqueado:true,inicial:"ambos"}));});
     assert.ok(radios().every(r=>r.matches(":disabled")));
     await act(async()=>{radios()[0].click();});
     assert.deepEqual(radios().map(r=>r.checked),[false,false,true]);
     console.log("OK organizador escolhe PIX/dinheiro/ambos, campos PIX e bloqueio preservados");
   } finally { await act(async()=>{rootCampos.unmount();}); }
+
+  const pagamentoValido = { cobrar: true, forma: "pix" as FormasAceitas, valor: "10", chave: "recebedor@example.test", recebedor: "Rafael", cidade: "Araçatuba" };
+  assert.deepEqual(validarCamposPagamento(pagamentoValido), {});
+  assert.deepEqual(Object.keys(validarCamposPagamento({ ...pagamentoValido, chave: "1".repeat(26) })), ["chave"]);
+  assert.deepEqual(Object.keys(validarCamposPagamento({ ...pagamentoValido, valor: "0", chave: "", recebedor: "💰", cidade: " ".repeat(4) })), ["valor", "chave", "recebedor", "cidade"]);
+  assert.deepEqual(Object.keys(validarCamposPagamento({ ...pagamentoValido, recebedor: "A".repeat(26), cidade: "A".repeat(16) })), ["recebedor", "cidade"]);
+  assert.deepEqual(validarCamposPagamento({ ...pagamentoValido, forma: "dinheiro", chave: "", recebedor: "", cidade: "" }), {});
+  assert.deepEqual(validarCamposPagamento({ ...pagamentoValido, cobrar: false, valor: "", chave: "" }), {});
+  assert.deepEqual(validarCamposPagamento({ ...pagamentoValido, bloqueado: true, valor: "", chave: "" }), {});
+  const rootErros = createRoot(dom.window.document.getElementById("root")!);
+  const renderCampos = (alteracoes: Partial<typeof pagamentoValido>, mostrarErros = true) => rootErros.render(createElement(PagamentoCampos, {
+    ...pagamentoValido, ...alteracoes, mostrarErros,
+    onCobrar: () => {}, onValor: () => {}, onForma: () => {}, onChave: () => {}, onRecebedor: () => {}, onCidade: () => {},
+  }));
+  try {
+    await act(async () => { renderCampos({ chave: "1".repeat(26) }, false); });
+    assert.equal(dom.window.document.querySelectorAll('[aria-invalid="true"]').length, 0);
+    const chaveInput = dom.window.document.querySelector<HTMLInputElement>('[data-pagamento-campo="chave"]')!;
+    await act(async () => { chaveInput.dispatchEvent(new dom.window.FocusEvent("focusout", { bubbles: true })); });
+    assert.equal(chaveInput.getAttribute("aria-invalid"), "true");
+    assert.match(dom.window.document.getElementById(chaveInput.getAttribute("aria-describedby")!.split(" ").at(-1)!)!.textContent!, /Chave PIX inválida/);
+    await act(async () => { renderCampos({ valor: "0", chave: "", recebedor: "💰", cidade: "" }); });
+    assert.equal(dom.window.document.querySelectorAll('[aria-invalid="true"]').length, 4);
+    assert.equal(dom.window.document.querySelectorAll('[role="alert"]').length, 4);
+    await act(async () => { renderCampos({}); });
+    assert.equal(dom.window.document.querySelectorAll('[aria-invalid="true"]').length, 0);
+    assert.equal(dom.window.document.querySelectorAll('[role="alert"]').length, 0);
+    await act(async () => { renderCampos({ forma: "dinheiro", chave: "" }); });
+    assert.equal(dom.window.document.querySelector('[data-pagamento-campo="chave"]'), null);
+    assert.equal(dom.window.document.querySelectorAll('[role="alert"]').length, 0);
+    console.log("OK erros de pagamento por campo: chave da captura, múltiplos erros, blur, correção e dinheiro sem PIX");
+  } finally { await act(async () => { rootErros.unmount(); }); }
+
+  const agoraPro=Date.parse("2026-11-29T12:00:00Z");
+  assert.equal(PRECOS_PRO.mensal,1000);assert.equal(PRECOS_PRO.anual,10000);
+  const acesso={inicio:"2026-01-01T00:00:00Z",fim:"2026-12-01T12:00:00Z",sequencia_desde:"2026-01-01T00:00:00Z",ciclo:"anual" as const};
+  assert.equal(diasRestantesPro(acesso.fim,agoraPro),2);
+  assert.match(avisoPro(acesso,agoraPro)!,/termina em 2 dias/);
+  assert.match(avisoPro({...acesso,fim:"2026-11-29T12:00:00Z"},agoraPro)!,/sequência.*zerou/);
+  assert.equal(avisoPro({...acesso,fim:"2027-01-01T00:00:00Z"},agoraPro),null);
+  assert.equal(proVigente({ativo:true,fim:acesso.fim},agoraPro),true);
+  assert.equal(proVigente({ativo:true,fim:"2026-11-29T12:00:00Z"},agoraPro),false);
+  assert.equal(mesesPro("2026-10-29T12:00:00Z",acesso.fim,agoraPro),1);
+  assert.equal(mesesPro("2026-10-29T12:00:01Z",acesso.fim,agoraPro),0);
+  assert.equal(mesesPro("2026-01-31T12:00:00Z","2027-01-01T00:00:00Z",Date.parse("2026-02-28T12:00:00Z")),1);
+  assert.equal(mesesPro("2025-11-29T12:00:00Z",acesso.fim,agoraPro),12);
+  assert.equal(mesesPro("2025-01-01T00:00:00Z","2026-11-29T12:00:00Z",agoraPro),0);
+  assert.match(medalhaPro(12),/1 ano/);assert.match(medalhaPro(6),/6 meses/);
+  console.log("OK PRO: preços, avisos, mês civil, fronteira de expiração e sequência zerada");
+
+  const gifBytes=new Uint8Array([71,73,70,56,57,97,64,0,64,0,0,0]);
+  assert.equal(await validarMidiaPro(new File([gifBytes],"avatar.gif",{type:"image/gif"}),"gif"),"gif");
+  await assert.rejects(validarMidiaPro(new File(["<svg></svg>"],"avatar.gif",{type:"image/gif"}),"gif"),/GIF válido/);
+  const gigante=gifBytes.slice();gigante[7]=3;
+  await assert.rejects(validarMidiaPro(new File([gigante],"avatar.gif",{type:"image/gif"}),"gif"),/512/);
+  await assert.rejects(validarMidiaPro(new File([new Uint8Array(2*1024*1024+1)],"avatar.gif",{type:"image/gif"}),"gif"),/2 MB/);
+  await assert.rejects(validarMidiaPro(new File([gifBytes],"banner.gif",{type:"image/gif"}),"banner"),/JPEG/);
+  assert.equal(await validarMidiaPro(new File([new Uint8Array([255,216,255,0])],"banner.jpg",{type:"image/jpeg"}),"banner"),"jpg");
+  console.log("OK mídia PRO: tipo, magic bytes, tamanho, dimensões GIF e SVG recusado");
+
+  const rootAvatar=createRoot(dom.window.document.getElementById("root")!);
+  try {
+    await act(async()=>{rootAvatar.render(createElement(Avatar,{nome:"Teste",foto:"https://bora.test/foto.png",visualPreview:{usuario_id:"teste",ativo:true,fim:acesso.fim,sequencia_desde:acesso.inicio,tema:"aurora",borda:"pulso",gif_path:"teste.gif",gifUrl:"https://bora.test/privado.gif"}}));});
+    assert.ok(dom.window.document.querySelector('.pro-borda-pulso'));
+    assert.ok(dom.window.document.querySelector('img[src="https://bora.test/privado.gif"]'));
+    assert.ok(dom.window.document.querySelector('.motion-reduce\\:inline-flex img[src="https://bora.test/foto.png"]'));
+    assert.match(dom.window.document.body.textContent!,/PRO/);
+    await act(async()=>{rootAvatar.render(createElement(Avatar,{nome:"Teste",foto:"https://bora.test/foto.png"}));});
+    assert.equal(dom.window.document.querySelector('.pro-borda-pulso'),null);
+    assert.equal(dom.window.document.querySelector('img[src="https://bora.test/privado.gif"]'),null);
+    assert.doesNotMatch(dom.window.document.body.textContent!,/PRO/);
+    console.log("OK avatar compartilhado: GIF/borda PRO, fallback estático e visual gratuito intacto");
+  } finally { await act(async()=>{rootAvatar.unmount();}); }
 
   // API simulada: esta prova de UI não conecta ao Supabase nem envia pagamentos.
   process.env.NEXT_PUBLIC_SUPABASE_URL="https://teste.supabase.co";

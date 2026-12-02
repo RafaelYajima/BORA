@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
+import { useValidacaoCampos } from "@/components/validacao-campos";
 import { Erro, PageHeader } from "@/components/ui";
 import { gerarCodigoGrupo } from "@/lib/codigo";
 import { createClient } from "@/lib/supabase/client";
@@ -17,39 +18,46 @@ export function GrupoForm({ grupo }: { grupo?: Grupo }) {
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
 
-  async function salvar(e: React.FormEvent) {
+  const campos = useValidacaoCampos({  nome: !nome.trim() ? "Informe um nome; apenas espaços não são aceitos." : undefined, });
+
+  async function salvar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErro("");
+    if (!campos.validar(e.currentTarget)) return;
     setSalvando(true);
-    const supabase = createClient();
-    const { data: sessao } = await supabase.auth.getUser();
-    if (!sessao.user) {
-      setErro("Sua sessão expirou. Entre novamente.");
-      setSalvando(false);
-      return;
-    }
-    const dados = { nome: nome.trim(), descricao: descricao.trim() || null, chat_restrito: restrito, publico };
+    try {
+      const supabase = createClient();
+      const { data: sessao } = await supabase.auth.getUser();
+      if (!sessao.user) {
+        setErro("Sua sessão expirou. Entre novamente.");
+        setSalvando(false);
+        return;
+      }
+      const dados = { nome: nome.trim(), descricao: descricao.trim() || null, chat_restrito: restrito, publico };
 
-    if (grupo) {
-      const { error } = await supabase.from("grupos").update(dados).eq("id", grupo.id);
+      if (grupo) {
+        const { error } = await supabase.from("grupos").update(dados).eq("id", grupo.id);
+        setSalvando(false);
+        if (error) return setErro(error.message);
+        router.push(`/grupos/${grupo.id}`);
+        return;
+      }
+
+      // Geramos o id no cliente para não depender de RETURNING: o SELECT da
+      // política RLS ainda não vê a associação de membro criada pelo trigger.
+      const id = crypto.randomUUID();
+      const { error } = await supabase.from("grupos").insert({
+        id,
+        ...dados,
+        codigo: gerarCodigoGrupo(),
+        criador_id: sessao.user.id,
+      });
       setSalvando(false);
       if (error) return setErro(error.message);
-      router.push(`/grupos/${grupo.id}`);
-      return;
-    }
-
-    // Geramos o id no cliente para não depender de RETURNING: o SELECT da
-    // política RLS ainda não vê a associação de membro criada pelo trigger.
-    const id = crypto.randomUUID();
-    const { error } = await supabase.from("grupos").insert({
-      id,
-      ...dados,
-      codigo: gerarCodigoGrupo(),
-      criador_id: sessao.user.id,
-    });
-    setSalvando(false);
-    if (error) return setErro(error.message);
-    router.push(`/grupos/${id}`);
+      router.push(`/grupos/${id}`);
+    } catch {
+      setErro("Não foi possível concluir. Verifique a conexão e tente novamente.");
+    } finally { setSalvando(false); }
   }
 
   return (
@@ -62,7 +70,8 @@ export function GrupoForm({ grupo }: { grupo?: Grupo }) {
       <form onSubmit={salvar} className="card space-y-5 p-6">
         <div>
           <label className="label" htmlFor="nome">Nome do grupo *</label>
-          <input id="nome" required maxLength={100} className="input" placeholder="Ex: Time de futebol, Turma da faculdade..." value={nome} onChange={(e) => setNome(e.target.value)} />
+          <input {...campos.atributos("nome")} id="nome" required maxLength={100} className="input" placeholder="Ex: Time de futebol, Turma da faculdade..." value={nome} onChange={(e) => setNome(e.target.value)} />
+          {campos.aviso("nome")}
         </div>
         <div>
           <label className="label" htmlFor="descricao">Descrição</label>

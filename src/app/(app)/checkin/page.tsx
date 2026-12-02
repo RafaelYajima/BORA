@@ -45,29 +45,34 @@ export default function CheckinPage() {
       return false;
     }
 
-    const { data, error } = await createClient().rpc("registrar_checkin", {
-      p_evento: payload.eventoId,
-      p_token: payload.token,
-    });
-    const linha = (Array.isArray(data) ? data?.[0] : data) as RetornoCheckin | undefined;
-    if (error || !linha) {
-      setAviso({ tipo: "erro", texto: error?.message ?? "Não foi possível registrar o check-in." });
+    try {
+      const { data, error } = await createClient().rpc("registrar_checkin", {
+        p_evento: payload.eventoId,
+        p_token: payload.token,
+      });
+      const linha = (Array.isArray(data) ? data?.[0] : data) as RetornoCheckin | undefined;
+      if (error || !linha) {
+        setAviso({ tipo: "erro", texto: error?.message ?? "Não foi possível registrar o check-in." });
+        setProcessando(false);
+        return false;
+      }
+      setAviso({
+        tipo: linha.sucesso ? "ok" : "erro",
+        texto: linha.mensagem,
+        evento: linha.evento_nome,
+      });
+      if (linha.sucesso && linha.horario) {
+        setAviso((atual) => atual && ({
+          ...atual,
+          texto: `${atual.texto} Registrado às ${formatarDataHora(linha.horario!)}.`,
+        }));
+      }
       setProcessando(false);
+      return linha.sucesso;
+    } catch {
+      setAviso({ tipo: "erro", texto: "Não foi possível registrar. Verifique a conexão e tente novamente." });
       return false;
-    }
-    setAviso({
-      tipo: linha.sucesso ? "ok" : "erro",
-      texto: linha.mensagem,
-      evento: linha.evento_nome,
-    });
-    if (linha.sucesso && linha.horario) {
-      setAviso((atual) => atual && ({
-        ...atual,
-        texto: `${atual.texto} Registrado às ${formatarDataHora(linha.horario!)}.`,
-      }));
-    }
-    setProcessando(false);
-    return linha.sucesso;
+    } finally { setProcessando(false); }
   }, [eventoEsperado]);
 
   useEffect(() => {
@@ -187,7 +192,7 @@ export default function CheckinPage() {
         </form>
 
         {aviso && (
-          <div className={`flex items-start gap-2 rounded-xl p-3 text-sm ${aviso.tipo === "ok" ? "bg-success/10 text-success" : "bg-danger/10 text-danger"}`}>
+          <div role={aviso.tipo === "ok" ? "status" : "alert"} className={`flex items-start gap-2 rounded-xl p-3 text-sm ${aviso.tipo === "ok" ? "bg-success/10 text-success" : "bg-danger/10 text-danger"}`}>
             {aviso.tipo === "ok" ? <CheckCircle2 size={18} className="shrink-0" /> : <XCircle size={18} className="shrink-0" />}
             <div>
               <p className="font-semibold">{aviso.texto}</p>

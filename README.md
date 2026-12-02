@@ -42,7 +42,7 @@ Versão nova do sistema de grupos e eventos, migrada do PHP + MySQL para **Next.
 - Leaflet para mapas, Nominatim/OpenStreetMap para autocomplete e geocodificação reversa, e ViaCEP para buscar endereços brasileiros pelo CEP (sem chave de API)
 - lucide-react para ícones
 
-> **Nota de arquitetura:** as consultas ao Supabase acontecem no navegador (`@supabase/ssr` + `createBrowserClient`). Assim o app funciona em qualquer host sem precisar de um backend intermediary, e as regras de acesso ficam no RLS do banco. Para adicionar pagamentos depois (Stripe/Asaas), crie route handlers em `src/app/api/` com a chave secreta apenas no servidor; os webhooks podem usar o cliente de serviço do Supabase para dar acesso ao comprador.
+> **Nota de arquitetura:** as consultas ao Supabase acontecem no navegador (`@supabase/supabase-js`, singleton com sessão em localStorage). Assim o app funciona em qualquer host sem precisar de um backend intermediary, e as regras de acesso ficam no RLS do banco. Para adicionar pagamentos depois (Stripe/Asaas), crie route handlers em `src/app/api/` com a chave secreta apenas no servidor; os webhooks podem usar o cliente de serviço do Supabase para dar acesso ao comprador.
 
 ## Rodando localmente
 
@@ -121,3 +121,22 @@ O projeto PHP original continua no repositório `RafaelYajima/BORA`, intacto.
 Ao criar/editar um evento, marque **Cobrar participação neste evento**, informe o valor e selecione **PIX**, **dinheiro** ou **ambos** no seletor deslizante de formas aceitas. O participante escolhe apenas uma forma ao informar o pagamento. PIX gera QR e Copia e Cola a partir dos dados do recebedor. No evento, abra **Pagamento do evento**: o participante informa o pagamento realizado; criador do evento ou admin ativo confere o recebimento manualmente. Não há gateway, verificação bancária, cartão ou estorno automático.
 
 **Depende da migração `0014` antes de publicar este frontend**, inclusive para salvar eventos gratuitos. Alterações de valor/destinatário e exclusões são bloqueadas após registros financeiros. Procedimento, limites e roteiro de testes: [docs/pagamentos-manuais.md](docs/pagamentos-manuais.md).
+
+## BORA PRO — fundação sem cobrança
+
+Página `/pro` com botão ao lado do avatar no header, valores de apresentação **R$ 10/mês ou R$ 100/ano**, estúdio de temas/bordas e contratação desabilitada. A migração **`0015_pro_personalizacao.sql`** prepara acesso controlado pelo serviço, catálogo de visuais, GIF separado da foto gratuita e banners privados. O avatar personalizado é compartilhado pelo chat, membros, ranking, perfil e header. Avisos de vencimento são **dentro do app**, na última semana e após o prazo; ainda não há cobrança, renovação, e-mail/push de assinatura nem bordas avulsas à venda.
+
+**Não confundir fundação implementada com lançamento comercial.** Exige migração 0015 antes do frontend e validação de Storage/PostgREST em staging. Nenhum usuário recebe PRO automaticamente. Política de sequência, mídia e implantação: [docs/plano-pro.md](docs/plano-pro.md).
+
+### Revisão de fluxos no navegador
+
+- `npx playwright install --with-deps chromium` (primeira execução)
+- `npm run test:browser` — 18 cenários em desktop e mobile (36 execuções), com API **simulada**, sem contas ou dados reais. O Playwright inicia o app com URL/chave fictícias e bloqueia acessos externos nos cenários.
+- Esses testes rodam no job `browser-ui`, separado de `npm run check`. Traces e capturas de falha ficam como artefato do CI por 7 dias (fixtures fictícias; não apontar os testes para produção).
+- Diagnóstico, correções, evidências e pendências para teste integrado real: [revisão de fechamento da primeira etapa](docs/revisao-primeira-etapa.md).
+
+### Página do grupo
+
+A entrada do grupo abre em **Eventos**, com cartões compactos (nome, resumo e data/horário). Clique em **Ver detalhes** para acessar presença, local, compartilhamento, itens, pagamento, banner, check-in e lembretes conforme as permissões e o período do evento. O histórico mantém acesso aos pagamentos, sem reabrir RSVP/edição.
+
+**Mural**, **Enquetes**, **Pessoas** e **Atividade** ficam em seções próprias. Missões/ranking estão em Atividade; membros/convite em Pessoas. As seções e os detalhes carregam seus recursos na primeira abertura e preservam o estado ao recolher/trocar de seção na mesma página. Dashboard e agenda continuam no formato anterior.

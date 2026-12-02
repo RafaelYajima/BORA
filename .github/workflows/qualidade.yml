@@ -35,3 +35,24 @@ jobs:
           deno-version: v2.x
       - run: deno check --frozen --config supabase/functions/deno.json supabase/functions/enviar-lembretes/index.ts
       - run: deno test --frozen --allow-env=ECE_KEYLOG --config supabase/functions/deno.json supabase/functions/enviar-lembretes/push_test.ts
+
+  browser-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-ui-falhas
+          path: test-results/
+          retention-days: 7

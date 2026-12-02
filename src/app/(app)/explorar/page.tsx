@@ -7,7 +7,7 @@ import { CalendarDays, Compass, Crosshair, MapPin, Users } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { EnderecoResumo } from "@/components/endereco-resumo";
 import { MapaDescoberta, type PontoEvento } from "@/components/mapa-descoberta";
-import { EmptyState, Erro, PageHeader, Spinner } from "@/components/ui";
+import { EmptyState, Erro, FalhaCarregamento, PageHeader, Spinner } from "@/components/ui";
 import { distanciaKm } from "@/lib/geo";
 import { formatarData, formatarHora, hojeISO, eventoEncerrado } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
@@ -40,11 +40,14 @@ export default function ExplorarPage() {
   const [erro, setErro] = useState("");
   const [entrando, setEntrando] = useState("");
 
+  const [erroCarga, setErroCarga] = useState("");
+  const [tentativa, setTentativa] = useState(0);
+
   useEffect(() => {
     let ativo = true;
     (async () => {
       const supabase = createClient();
-      const [{ data: eventosData, error: erroEventos }, { data: membrosData }] = await Promise.all([
+      const [{ data: eventosData, error: erroEventos }, { data: membrosData, error: erroMembros }] = await Promise.all([
         supabase
           .from("eventos")
           .select("id, grupo_id, nome, descricao, data_evento, hora_evento, local_evento, latitude, longitude, grupos(id, nome)")
@@ -58,7 +61,7 @@ export default function ExplorarPage() {
         supabase.from("grupo_membros").select("grupo_id").eq("usuario_id", userId).eq("status", "ativo"),
       ]);
       if (!ativo) return;
-      if (erroEventos) setErro(erroEventos.message);
+      if (erroEventos || erroMembros) throw new Error("Falha ao carregar descoberta");
       setEventos((eventosData ?? []).filter((e) => !eventoEncerrado(e)).map((evento) => {
         const gruposBrutos = evento.grupos as unknown as { id: string; nome: string }[] | null;
         return {
@@ -69,9 +72,9 @@ export default function ExplorarPage() {
       }));
       setMeusGrupos(new Set((membrosData ?? []).map((m) => m.grupo_id)));
       setCarregando(false);
-    })();
+    })().catch(() => { if (ativo) { setCarregando(false); setErroCarga("Não foi possível carregar os eventos públicos. Verifique a conexão e tente novamente."); } });
     return () => { ativo = false; };
-  }, [userId]);
+  }, [userId, tentativa]);
 
   function usarLocalizacao() {
     setErro("");
@@ -125,6 +128,8 @@ export default function ExplorarPage() {
     })),
     [visiveis],
   );
+
+  if (erroCarga) return <FalhaCarregamento mensagem={erroCarga} tentarNovamente={() => { setErroCarga(""); setCarregando(true); setTentativa((v) => v + 1); }} />;
 
   return (
     <div>

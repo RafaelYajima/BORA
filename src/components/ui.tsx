@@ -1,5 +1,9 @@
+"use client";
+
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
+import { useVisualPro } from "@/components/pro-provider";
+import { BORDAS_PRO, medalhaPro, mesesPro, type VisualPro } from "@/lib/pro";
 import { iniciais } from "@/lib/format";
 
 export function Logo({ compacto = false }: { compacto?: boolean }) {
@@ -11,7 +15,7 @@ export function Logo({ compacto = false }: { compacto?: boolean }) {
   );
 }
 
-export function Avatar({
+function AvatarBase({
   nome,
   foto,
   tamanho = 40,
@@ -41,6 +45,24 @@ export function Avatar({
       {iniciais(nome) || "?"}
     </span>
   );
+}
+
+/** Mesmo visual no chat, ranking, membros e perfil; sem PRO ativo usa o avatar básico. */
+export function Avatar({ usuarioId, visualPreview, ...props }: {
+  usuarioId?: string; visualPreview?: VisualPro; nome: string; foto?: string | null; tamanho?: number; className?: string;
+}) {
+  const obtido = useVisualPro(usuarioId);
+  const visual = visualPreview ?? obtido;
+  const borda = BORDAS_PRO.find((b) => b.id === visual?.borda) ?? BORDAS_PRO[0];
+  const estilo = borda.id !== "nenhuma" ? { background: borda.fundo, padding: 3 } : undefined;
+  return <span className={`relative inline-flex shrink-0 rounded-full ${borda.id === "pulso" ? "pro-borda-pulso" : ""}`} style={estilo}
+    title={visual ? medalhaPro(mesesPro(visual.sequencia_desde, visual.fim)) : undefined}>
+    {visual?.gifUrl ? <>
+      <span className="motion-reduce:hidden"><AvatarBase {...props} foto={visual.gifUrl} /></span>
+      <span className="hidden motion-reduce:inline-flex"><AvatarBase {...props} /></span>
+    </> : <AvatarBase {...props} />}
+    {visual && <span className="absolute -bottom-1 -right-1 rounded-full border border-surface bg-primary px-1 text-[8px] font-bold text-white" aria-label="Perfil PRO">PRO</span>}
+  </span>;
 }
 
 export function PageHeader({
@@ -95,7 +117,7 @@ export function EmptyState({
 
 export function Spinner({ label = "Carregando..." }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-3 py-16 text-sm text-muted">
+    <div role="status" className="flex items-center justify-center gap-3 py-16 text-sm text-muted">
       <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       {label}
     </div>
@@ -108,4 +130,8 @@ export function Erro({ mensagem }: { mensagem: string }) {
       {mensagem}
     </p>
   );
+}
+
+export function FalhaCarregamento({ mensagem, tentarNovamente }: { mensagem: string; tentarNovamente: () => void }) {
+  return <div className="space-y-3"><Erro mensagem={mensagem} /><button type="button" className="btn-secondary" onClick={tentarNovamente}>Tentar novamente</button></div>;
 }

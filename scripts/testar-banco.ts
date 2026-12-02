@@ -454,6 +454,118 @@ async function main() {
     await como(admin);
     await falha(`select public.revisar_pagamento_evento('${id}',true,'${versao}')`,/registro mudou/);
   });
+  async function concederPro(user=admin) {
+    await db.exec(`reset role; select public.definir_periodo_pro('${user}',now()-interval '1 hour',now()+interval '30 days','mensal')`);
+  }
+  const gifPro=`${admin}/${uid(120)}.gif`, bannerPro=`${admin}/${uid(121)}.png`;
+  async function midiasPro() {
+    await db.exec(`reset role; insert into storage.objects(bucket_id,name) values('pro-media','${gifPro}'),('pro-media','${bannerPro}')`);
+  }
+  await caso("PRO não pode ser autoativado: grants, writes e anonimato bloqueados", async () => {
+    await como(membro);
+    await falha(`select public.definir_periodo_pro('${membro}',now(),now()+interval '30 days','mensal')`,/permission denied/);
+    await falha(`insert into public.pro_acessos(usuario_id,inicio,fim,sequencia_desde,ciclo) values('${membro}',now(),now()+interval '1 day',now(),'mensal')`,/permission denied/);
+    await falha(`select public.salvar_visual_pro('violeta','ouro',null)`,/PRO ativo/);
+    await falha(`insert into public.pro_visuais(usuario_id,tema) values('${membro}','violeta')`,/permission denied/);
+    await como(null,'anon');
+    await falha(`select public.ler_visuais_pro(array['${admin}']::uuid[])`,/permission denied/);
+    await falha(`select public.salvar_visual_pro('violeta','ouro',null)`,/permission denied/);
+  });
+  await caso("concessão PRO pelo serviço valida período, não inventa pagamento", async () => {
+    await como(null,'service_role');
+    await db.exec(`select public.definir_periodo_pro('${admin}',now(),now()+interval '30 days','mensal')`);
+    await falha(`select public.definir_periodo_pro('${admin}',now(),now()+interval '10 days','mensal')`,/Não reduza/);
+    await falha(`select public.definir_periodo_pro('${membro}',now()+interval '1 day',now()+interval '10 days','mensal')`,/inválido/);
+    await falha(`select public.definir_periodo_pro('${membro}',now(),now()+interval '400 days','anual')`,/inválido/);
+    await falha(`select public.definir_periodo_pro('${membro}',now(),now()+interval '10 days',null)`,/inválido/);
+    const r=await db.query<{ativo:boolean}>(`select public.pro_ativo('${admin}') as ativo`); assert.equal(r.rows[0].ativo,true);
+    await como(membro);
+    assert.equal((await db.query('select * from public.pro_acessos')).rows.length,0);
+  });
+  await caso("PRO renova sequência ativa, mas após interrupção reinicia sem retroatividade", async () => {
+    await db.exec(`insert into public.pro_acessos values('${admin}',now()-interval '120 days',now()+interval '1 day',now()-interval '120 days','mensal')`);
+    await db.exec(`select public.definir_periodo_pro('${admin}',now(),now()+interval '31 days','mensal')`);
+    let r=await db.query<{dias:number}>(`select floor(extract(epoch from now()-sequencia_desde)/86400)::integer as dias from public.pro_acessos where usuario_id='${admin}'`);
+    assert.equal(r.rows[0].dias,120);
+    await db.exec(`update public.pro_acessos set fim=now()-interval '1 second' where usuario_id='${admin}';
+      select public.definir_periodo_pro('${admin}',now()-interval '100 days',now()+interval '10 days','mensal')`);
+    r=await db.query<{dias:number}>(`select floor(extract(epoch from now()-sequencia_desde)/86400)::integer as dias from public.pro_acessos where usuario_id='${admin}'`);
+    assert.equal(r.rows[0].dias,0);
+  });
+  await caso("visuais PRO limitados ao catálogo e mídia própria presente no bucket", async () => {
+    await concederPro(); await midiasPro(); await como(admin);
+    await db.exec(`select public.salvar_visual_pro('aurora','pulso','${gifPro}')`);
+    await falha(`select public.salvar_visual_pro('url(javascript:1)','ouro',null)`,/check constraint/);
+    await falha(`select public.salvar_visual_pro('aurora','comprada',null)`,/check constraint/);
+    await falha(`select public.salvar_visual_pro('aurora','ouro','${membro}/${uid(120)}.gif')`,/GIF inválido/);
+    await falha(`select public.salvar_visual_pro('aurora','ouro','${bannerPro}')`,/GIF inválido/);
+    const r=await db.query<{tema:string}>(`select * from public.ler_visuais_pro(array['${admin}']::uuid[])`);
+    assert.equal(r.rows[0].tema,'aurora');
+  });
+  await caso("colegas ativos veem avatar PRO; externo/banido não enumeram dados", async () => {
+    await concederPro(); await midiasPro(); await como(admin);
+    await db.exec(`select public.salvar_visual_pro('violeta','ouro','${gifPro}')`);
+    await como(membro);
+    const r=await db.query<{borda:string;tema:string;gif_path:string}>(`select * from public.ler_visuais_pro(array['${admin}']::uuid[])`);
+    assert.equal(r.rows[0].borda,'ouro');assert.equal(r.rows[0].tema,'padrao');assert.equal(r.rows[0].gif_path,gifPro);
+    assert.equal((await db.query('select * from public.pro_visuais')).rows.length,0);
+    for (const u of [externo,banido]) {
+      await como(u);
+      assert.equal((await db.query(`select * from public.ler_visuais_pro(array['${admin}']::uuid[])`)).rows.length,0);
+      const media=await db.query<{ok:boolean}>(`select public.pode_ler_midia_pro('${gifPro}') as ok`); assert.equal(media.rows[0].ok,false);
+    }
+  });
+  await caso("expiração PRO mascara GIF/borda/medalha sem cron e preserva preferências", async () => {
+    await concederPro(); await midiasPro(); await como(admin);
+    await db.exec(`select public.salvar_visual_pro('violeta','pulso','${gifPro}'); reset role;
+      update public.pro_acessos set inicio=now()-interval '40 days',sequencia_desde=now()-interval '40 days',fim=now() where usuario_id='${admin}'`);
+    await como(admin);
+    const r=await db.query<{ativo:boolean;borda:string;tema:string;gif_path:null;sequencia_desde:null}>(`select * from public.ler_visuais_pro(array['${admin}']::uuid[])`);
+    assert.deepEqual([r.rows[0].ativo,r.rows[0].borda,r.rows[0].tema,r.rows[0].gif_path,r.rows[0].sequencia_desde],[false,'nenhuma','padrao',null,null]);
+    assert.equal((await db.query<{tema:string}>('select tema from public.pro_visuais')).rows[0].tema,'violeta');
+    await falha(`select public.salvar_visual_pro('aurora','ouro',null)`,/PRO ativo/);
+    assert.equal((await db.query<{ok:boolean}>(`select public.pode_ler_midia_pro('${gifPro}') as ok`)).rows[0].ok,false);
+  });
+  await caso("banner exige PRO e permissão; é privado, expira e pode ser removido sem PRO", async () => {
+    await concederPro(); await midiasPro(); await como(admin);
+    await db.exec(`select public.salvar_banner_pro('${grupo}',null,'${bannerPro}'); select public.salvar_banner_pro(null,'${evento}','${bannerPro}')`);
+    await como(membro);
+    assert.equal((await db.query(`select * from public.ler_banner_pro('${grupo}',null)`)).rows.length,1);
+    await falha(`select public.salvar_banner_pro('${grupo}',null,'${bannerPro}')`,/Sem permissão/);
+    await falha(`select public.salvar_banner_pro(null,'${evento}','${bannerPro}')`,/Sem permissão/);
+    await como(externo);assert.equal((await db.query(`select * from public.ler_banner_pro('${grupo}',null)`)).rows.length,0);
+    await db.exec(`reset role; update public.pro_acessos set inicio=now()-interval '2 days',sequencia_desde=now()-interval '2 days',fim=now() where usuario_id='${admin}'`);
+    await como(admin);
+    assert.equal((await db.query(`select * from public.ler_banner_pro(null,'${evento}')`)).rows.length,0);
+    await falha(`select public.salvar_banner_pro('${grupo}',null,'${bannerPro}')`,/PRO ativo/);
+    await db.exec(`select public.salvar_banner_pro('${grupo}',null,null)`);
+  });
+  await caso("ex-admin não mantém banner visível nem pode substituir, mesmo com PRO", async () => {
+    await concederPro(); await midiasPro(); await como(admin);
+    await db.exec(`select public.salvar_banner_pro('${grupo}',null,'${bannerPro}'); select public.salvar_banner_pro(null,'${evento}','${bannerPro}');
+      reset role; update public.grupo_membros set is_admin=true where grupo_id='${grupo}' and usuario_id='${membro}';
+      update public.grupo_membros set status='banido' where grupo_id='${grupo}' and usuario_id='${admin}'`);
+    await como(membro);
+    assert.equal((await db.query(`select * from public.ler_banner_pro('${grupo}',null)`)).rows.length,0);
+    assert.equal((await db.query(`select * from public.ler_banner_pro(null,'${evento}')`)).rows.length,0);
+    await como(admin);await falha(`select public.salvar_banner_pro('${grupo}',null,'${bannerPro}')`,/Sem permissão/);
+  });
+  await caso("RLS de upload PRO restringe diretório e leitura após expiração", async () => {
+    await db.exec('grant usage on schema storage to authenticated; grant select,insert,delete on storage.objects to authenticated');
+    await como(membro);
+    await falha(`insert into storage.objects(bucket_id,name) values('pro-media','${membro}/${uid(120)}.gif')`,/row-level security/);
+    await concederPro();await como(admin);
+    await falha(`insert into storage.objects(bucket_id,name) values('pro-media','${membro}/${uid(120)}.gif')`,/row-level security/);
+    await falha(`insert into storage.objects(bucket_id,name) values('pro-media','${admin}/${uid(120)}.svg')`,/row-level security/);
+    await db.exec(`insert into storage.objects(bucket_id,name) values('pro-media','${gifPro}')`);
+    await db.exec(`select public.salvar_visual_pro('aurora','ouro','${gifPro}')`);
+    assert.equal((await db.query(`select * from storage.objects where bucket_id='pro-media'`)).rows.length,1);
+    await como(externo);assert.equal((await db.query(`select * from storage.objects where bucket_id='pro-media'`)).rows.length,0);
+    await db.exec(`reset role; update public.pro_acessos set inicio=now()-interval '2 days',sequencia_desde=now()-interval '2 days',fim=now() where usuario_id='${admin}'`);
+    await como(admin);
+    // SELECT do objeto é negado após expiração; cleanup administrativo pode ser necessário.
+    assert.equal((await db.query(`select * from storage.objects where bucket_id='pro-media'`)).rows.length,0);
+  });
   console.log(`\n${total} cenários de banco passaram. Nenhum banco remoto foi acessado.`);
 }
 main().catch((e) => { console.error(e); process.exitCode=1; }).finally(() => db.close());

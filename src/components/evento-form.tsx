@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { MapaPicker } from "@/components/mapa";
+import { useValidacaoCampos } from "@/components/validacao-campos";
 import { Erro, PageHeader } from "@/components/ui";
 import {
   ESTADOS_BRASIL,
@@ -28,7 +29,7 @@ import {
 } from "@/lib/geocodificacao";
 import { hojeISO, inicioEvento } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
-import { gerarPixCopiaCola, lerCentavos, textoPix, formasAceitas, type FormasAceitas } from "@/lib/pagamentos";
+import { validarCamposPagamento, lerCentavos, textoPix, formasAceitas, type FormasAceitas } from "@/lib/pagamentos";
 import { PagamentoCampos } from "@/components/pagamento-campos";
 import type { Evento, Grupo, EventoPagamentoConfig } from "@/lib/types";
 
@@ -58,6 +59,7 @@ export function EventoForm({
   pagamentoBloqueado?: boolean;
 }) {
   const router = useRouter();
+  const [mostrarErrosPagamento, setMostrarErrosPagamento] = useState(false);
   const [cobrar, setCobrar] = useState(!!pagamento);
   const [valor, setValor] = useState(pagamento ? (pagamento.valor_centavos / 100).toFixed(2).replace(".", ",") : "");
   const [formaPagamento, setFormaPagamento] = useState<FormasAceitas>(
@@ -91,6 +93,7 @@ export function EventoForm({
   const [campoAtivo, setCampoAtivo] = useState(false);
   const [avisoCep, setAvisoCep] = useState("");
   const [avisoLocalizacao, setAvisoLocalizacao] = useState("");
+  const [erroHorario, setErroHorario] = useState<{ data?: string; hora?: string }>({});
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
   // Não repete a busca pelo valor inicial nem pelo endereço já escolhido.
@@ -240,6 +243,8 @@ export function EventoForm({
     );
   }
 
+  const campos = useValidacaoCampos({  nome: !nome.trim() ? "Informe um nome; apenas espaços não são aceitos." : undefined, });
+
   async function localizarNoMapa() {
     setLocalizando(true);
     setAvisoLocalizacao("");
@@ -304,9 +309,18 @@ export function EventoForm({
     }
   }
 
-  async function salvar(e: React.FormEvent) {
+  async function salvar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErro("");
+    if (!campos.validar(e.currentTarget)) return;
+    setErroHorario({});
+    setMostrarErrosPagamento(true);
+    const errosPagamento = validarCamposPagamento({ cobrar, bloqueado: pagamentoBloqueado, forma: formaPagamento, valor, chave, recebedor, cidade: cidadePix });
+    const primeiroCampo = Object.keys(errosPagamento)[0];
+    if (primeiroCampo) {
+      e.currentTarget.querySelector<HTMLInputElement>(`[data-pagamento-campo="${primeiroCampo}"]`)?.focus();
+      return;
+    }
     const horaCompleta = hora.length === 5 ? `${hora}:00` : hora;
     const alterouDataHora = !evento
       || data !== evento.data_evento
@@ -320,7 +334,9 @@ export function EventoForm({
         || Number.isNaN(inicio.getTime())
         || inicio.getTime() <= Date.now()
       ) {
-        setErro("Escolha uma data e um horário futuros para o evento.");
+        const campo = !data || data < hojeISO() || Number.isNaN(inicio.getTime()) ? "data" : "hora";
+        setErroHorario({ [campo]: campo === "data" ? "Escolha uma data válida, de hoje em diante." : "Escolha um horário futuro para o evento." });
+        e.currentTarget.querySelector<HTMLInputElement>(`#${campo}`)?.focus();
         return;
       }
     }
@@ -332,17 +348,10 @@ export function EventoForm({
         pix_nome: pagamento.pix_nome, pix_cidade: pagamento.pix_cidade };
     } else if (cobrar) {
       const pix = formaPagamento !== "dinheiro";
-      const centavos = lerCentavos(valor);
-      if (!centavos || !formaPagamento) {
-        setErro("Informe um valor de R$ 0,01 a R$ 999.999,99 e escolha PIX, dinheiro ou ambos.");
-        return;
-      }
+      // A validação por campo acima já garante valor válido.
+      const centavos = lerCentavos(valor)!;
       config = { valor_centavos: centavos, ...formasAceitas(formaPagamento),
         pix_chave: pix ? chave.trim() : null, pix_nome: pix ? textoPix(recebedor) : null, pix_cidade: pix ? textoPix(cidadePix) : null };
-      if (pix) {
-        try { gerarPixCopiaCola(config); }
-        catch (e) { setErro(e instanceof Error ? e.message : "Dados PIX inválidos."); return; }
-      }
     }
     setSalvando(true);
     const dados = {
@@ -384,7 +393,8 @@ export function EventoForm({
       <form onSubmit={salvar} className="card space-y-5 p-6">
         <div>
           <label className="label" htmlFor="nome">Nome do evento *</label>
-          <input id="nome" required maxLength={100} className="input" placeholder="Ex: Jantar de sexta, Reunião de pauta..." value={nome} onChange={(e) => setNome(e.target.value)} />
+          <input {...campos.atributos("nome")} id="nome" required maxLength={100} className="input" placeholder="Ex: Jantar de sexta, Reunião de pauta..." value={nome} onChange={(e) => setNome(e.target.value)} />
+          {campos.aviso("nome")}
         </div>
         <div>
           <label className="label" htmlFor="descricao">Descrição</label>
@@ -394,25 +404,33 @@ export function EventoForm({
           <div>
             <label className="label" htmlFor="data">Data *</label>
             <input
+              aria-invalid={!!erroHorario.data}
+              aria-describedby={erroHorario.data ? "data-erro" : undefined}
+              onInvalid={() => setErroHorario((atual) => ({ ...atual, data: "Informe uma data válida, de hoje em diante." }))}
               id="data"
               type="date"
               required
               min={minData}
               className="input"
               value={data}
-              onChange={(e) => { setData(e.target.value); setErro(""); }}
+              onChange={(e) => { setData(e.target.value); setErroHorario({}); setErro(""); }}
             />
+            {erroHorario.data && <p id="data-erro" role="alert" className="mt-1 text-xs font-semibold text-danger">{erroHorario.data}</p>}
           </div>
           <div>
             <label className="label" htmlFor="hora">Horário *</label>
             <input
+              aria-invalid={!!erroHorario.hora}
+              aria-describedby={erroHorario.hora ? "hora-erro" : undefined}
+              onInvalid={() => setErroHorario((atual) => ({ ...atual, hora: "Informe um horário válido." }))}
               id="hora"
               type="time"
               required
               className="input"
               value={hora}
-              onChange={(e) => { setHora(e.target.value); setErro(""); }}
+              onChange={(e) => { setHora(e.target.value); setErroHorario({}); setErro(""); }}
             />
+            {erroHorario.hora && <p id="hora-erro" role="alert" className="mt-1 text-xs font-semibold text-danger">{erroHorario.hora}</p>}
           </div>
         </div>
 
@@ -572,7 +590,7 @@ export function EventoForm({
             <span className="block text-xs text-muted">Só aparece para outras pessoas se o grupo também estiver marcado como público e o evento tiver um ponto no mapa.</span>
           </span>
         </label>
-        <PagamentoCampos cobrar={cobrar} onCobrar={setCobrar} valor={valor} onValor={setValor}
+        <PagamentoCampos mostrarErros={mostrarErrosPagamento} cobrar={cobrar} onCobrar={setCobrar} valor={valor} onValor={setValor}
           forma={formaPagamento} onForma={setFormaPagamento} bloqueado={pagamentoBloqueado}
           chave={chave} onChave={setChave} recebedor={recebedor} onRecebedor={setRecebedor}
           cidade={cidadePix} onCidade={setCidadePix} />

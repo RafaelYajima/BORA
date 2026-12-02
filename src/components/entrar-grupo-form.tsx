@@ -16,23 +16,27 @@ export function EntrarGrupoForm({ codigoInicial = "" }: { codigoInicial?: string
     e.preventDefault();
     setErro("");
     setCarregando(true);
-    const supabase = createClient();
-    const { data: sessao } = await supabase.auth.getUser();
-    if (!sessao.user) {
-      setErro("Sua sessão expirou. Entre novamente.");
+    try {
+      const supabase = createClient();
+      const { data: sessao } = await supabase.auth.getUser();
+      if (!sessao.user) {
+        setErro("Sua sessão expirou. Entre novamente.");
+        setCarregando(false);
+        return;
+      }
+      // A validação do convite e a associação são uma única operação no banco.
+      const { data: grupoId, error } = await supabase.rpc("entrar_grupo_por_codigo", {
+        p_codigo: codigo.trim().toUpperCase(),
+      });
       setCarregando(false);
-      return;
-    }
-    // A validação do convite e a associação são uma única operação no banco.
-    const { data: grupoId, error } = await supabase.rpc("entrar_grupo_por_codigo", {
-      p_codigo: codigo.trim().toUpperCase(),
-    });
-    setCarregando(false);
-    if (error || !grupoId) {
-      setErro(error?.message ?? "Não foi possível entrar neste grupo.");
-      return;
-    }
-    router.push(`/grupos/${grupoId}`);
+      if (error || !grupoId) {
+        setErro(error?.message ?? "Não foi possível entrar neste grupo.");
+        return;
+      }
+      router.push(`/grupos/${grupoId}`);
+    } catch {
+      setErro("Não foi possível concluir. Verifique a conexão e tente novamente.");
+    } finally { setCarregando(false); }
   }
 
   return (
